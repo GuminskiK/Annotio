@@ -326,3 +326,24 @@ def override_admin(admin_context: CurrentUserContext):
     app.dependency_overrides[dependency] = override
     yield admin_context
     app.dependency_overrides.pop(dependency, None)
+
+def campaign_payload(title: str = "Test campaign") -> dict:
+    return {
+        "title": title,
+        "description": "Campaign used by integration tests",
+        "acceptance_strategy": "auto_accept",
+    }
+
+
+def task_payload(campaign_id: str, reward: str = "2.50", time_limit_minutes: int = 30,
+                required_assignments: int = 2, task_content_type: str = "text",
+                task_answer_type: str = "text") -> dict:
+    return {
+        "campaign_id": campaign_id,
+        "data_json": {"instruction": "Test task"},
+        "reward": reward,
+        "required_assignments": required_assignments,
+        "time_limit_minutes": time_limit_minutes,
+        "task_content_type": task_content_type,
+        "task_answer_type": task_answer_type,
+    }

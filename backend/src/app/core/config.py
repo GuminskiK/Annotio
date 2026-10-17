@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL: Decimal = Decimal("200.00")
 
+    MIN_REWARD_AMOUNT: int = 0
+    MIN_TASK_TIME_LIMIT_MINUTES: int = 1
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

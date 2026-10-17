@@ -2,13 +2,16 @@ from uuid import UUID
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from src.app.core.exceptions import CampaignNotFoundException
+from src.app.core.exceptions import CampaignNotDraft, CampaignNotFoundException
 from src.app.modules.campaigns.models.Campaigns import (
     Campaign,
     CampaignCreate,
     CampaignUpdate,
+    CampaignStatus,
 )
-
+from src.app.modules.finance.services.transaction_service import lock_funds
+from decimal import Decimal
+from sqlalchemy.orm import selectinload
 
 async def create_campaign(session: AsyncSession, campaign: CampaignCreate, user_id: UUID):
     
@@ -45,6 +48,9 @@ async def update_campaign(session: AsyncSession, campaign_update: CampaignUpdate
     if not db_campaign:
         raise CampaignNotFoundException()
 
+    if db_campaign.status != CampaignStatus.DRAFT:
+        raise CampaignNotDraft()
+
     update_data = campaign_update.model_dump(exclude_unset=True)
 
     for key, value in update_data.items():
@@ -68,3 +74,37 @@ async def delete_campaign(session: AsyncSession, campaign_id: UUID, client_id: U
     await session.delete(db_campaign)
     await session.commit()
 
+
+
+async def activate_campaign(session: AsyncSession, campaign_id: UUID, client_id: UUID):
+    result = await session.exec(select(Campaign).options(selectinload(Campaign.tasks)).where(Campaign.id == campaign_id, Campaign.client_id == client_id).with_for_update())
+    campaign = result.one_or_none()
+
+    if not campaign:
+        raise CampaignNotFoundException()
+
+    if campaign.client_id != client_id:
+        raise CampaignNotFoundException()
+
+    if campaign.status != CampaignStatus.DRAFT:
+        raise CampaignNotDraft()
+
+    required_budget = sum(
+    (task.reward * task.required_assignments for task in campaign.tasks),
+    start=Decimal("0"),
+)
+    await lock_funds(
+        session=session,
+        user_id=campaign.client_id,
+        amount= required_budget,
+        reference_id=campaign.id,
+        commit=False
+    )
+
+    campaign.status = CampaignStatus.ACTIVE
+    campaign.locked_budget = required_budget
+    session.add(campaign)
+    await session.commit()
+    await session.refresh(campaign)
+
+    return campaign

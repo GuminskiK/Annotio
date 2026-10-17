@@ -6,9 +6,15 @@ from fastapi import UploadFile
 from sqlalchemy import asc, desc
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.core.exceptions import (
+    RewardTooLowException,
     TaskAlreadyHaveAssignmentException,
     TaskNotFoundException,
+    CampaignIDRequiredException,
+    CampaignNotFoundException,
+    CampaignNotDraft,
+    TimeLimitTooShortException
 )
 from src.app.modules.tasks.models.Tasks import (
     Task,
@@ -21,9 +27,29 @@ from src.app.modules.tasks.models.Tasks import (
 )
 from src.app.core.storage import object_storage
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
-
+from src.app.core.config import settings
 
 async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
+
+    if task.campaign_id is None:
+        raise CampaignIDRequiredException()
+
+    campaign_result = await session.exec(select(Campaign).where(Campaign.id == task.campaign_id, Campaign.client_id == owner_id))
+    campaign = campaign_result.one_or_none()
+
+    if campaign is None:
+        raise CampaignNotFoundException()
+
+    if campaign.client_id != owner_id:
+        raise CampaignNotFoundException()
+
+    if campaign.status != CampaignStatus.DRAFT:
+        raise CampaignNotDraft()
+
+    if task.reward is not None and task.reward < settings.MIN_REWARD_AMOUNT:
+        raise RewardTooLowException()
+    if task.time_limit_minutes is not None and task.time_limit_minutes < settings.MIN_TASK_TIME_LIMIT_MINUTES:
+        raise TimeLimitTooShortException()
     
     data = task.model_dump(exclude={"owner_id"})
     db_task = Task(**data)

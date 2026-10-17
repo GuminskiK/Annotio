@@ -3,9 +3,10 @@ from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Column
+from sqlalchemy import CheckConstraint, Column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
+from src.app.core.config import settings
 
 if TYPE_CHECKING:
     from ...campaigns.models.Campaigns import Campaign
@@ -25,9 +26,9 @@ class TaskAnswerType (Enum):
 class TaskBase(SQLModel):
     campaign_id: uuid.UUID = Field(foreign_key="campaign.id", index=True)
     data_json: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
-    reward: Decimal = Field(default=0, max_digits=10, decimal_places=2)
+    reward: Decimal = Field(default=0, ge=settings.MIN_REWARD_AMOUNT, max_digits=10, decimal_places=2)
     required_assignments: int = Field(default=1)
-    time_limit_minutes: int = Field(default=30)
+    time_limit_minutes: int = Field(default=30, ge=settings.MIN_TASK_TIME_LIMIT_MINUTES)
 
     task_content_type: TaskContentType = Field(default=TaskContentType.TEXT)
     task_answer_type: TaskAnswerType = Field(default=TaskAnswerType.TEXT)
@@ -36,6 +37,9 @@ class TaskBase(SQLModel):
 
 
 class Task(TaskBase, table=True):
+    __table_args__ = (
+        CheckConstraint("reward >= 0", name="ck_task_reward_non_negative"),
+    )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     campaign: "Campaign" = Relationship(back_populates="tasks")
     resource_files: list["ResourceFile"] = Relationship(back_populates="task")
@@ -59,5 +63,5 @@ class TaskPage(SQLModel):
 
 class TaskUpdate(SQLModel):
     data_json: dict[str, Any] | None = None
-    reward: Decimal | None = None
+    reward: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     required_assignments: int | None = None

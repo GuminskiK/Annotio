@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-
+from src.app.core.config import settings
 
 class AppBaseException(HTTPException):
     """Base class for all app exceptions."""
@@ -133,6 +133,21 @@ class TaskAlreadyHaveAssignmentException(BadRequestException):
     def __init__(self, detail: str = "Bad Request"):
         super().__init__(detail="Task already has an assignment for this worker")
 
+class CampaignIDRequiredException(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail="Campaign ID is required for task creation")
+
+class CampaignNotDraft(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail="You can not perform this action on a campaign that is not in DRAFT status")
+
+class TimeLimitTooShortException(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail=f"Time limit must be at least {settings.MIN_TASK_TIME_LIMIT_MINUTES} minutes")
+
+class RewardTooLowException(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail=f"Reward must be at least {settings.MIN_REWARD_AMOUNT}")
 ####
 
 class Invalid2FACodeException(UnauthorizedException):
