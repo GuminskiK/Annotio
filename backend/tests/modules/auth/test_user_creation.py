@@ -7,7 +7,7 @@ from src.app.modules.auth.models.Tokens import TokenTypes
 from datetime import timedelta
 from src.app.modules.auth.models.Users import User
 from src.app.modules.auth.utils.auth_utils import verify_password
-from tests.conftest import TEST_USER_USERNAME, TEST_USER_EMAIL, TEST_USER_PASSWORD
+from tests.conf_and_utils.variables_and_payloads import TEST_USER_USERNAME, TEST_USER_EMAIL, TEST_USER_PASSWORD
 
 def assert_is_uuid4(value: str):
   

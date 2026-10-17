@@ -7,7 +7,7 @@ from sqlmodel import select
 from src.app.core.config import settings
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.finance.models.Wallet import Wallet
-from tests.conftest import TEST_USER_EMAIL, campaign_payload, task_payload
+from tests.conf_and_utils.variables_and_payloads import TEST_USER_EMAIL, campaign_payload, task_payload
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,109 @@
+
+
+from uuid import uuid4
+from typing import Any, get_args
+from fastapi.testclient import TestClient
+import pytest
+import pytest_asyncio
+from src.app.main import app
+from tests.conf_and_utils.variables_and_payloads import TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_USER_USERNAME
+from src.app.modules.finance.models.Wallet import Wallet
+from sqlmodel.ext.asyncio.session import AsyncSession
+from src.app.modules.auth.utils.auth_utils import get_password_hash
+from src.app.modules.auth.utils.users_utils import get_blind_index
+from src.app.deps.users import AdminUser, CurrentUser, auth_dependency
+from src.app.modules.auth.models.Users import Role, User
+from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
+
+# Tworzymy użytkowników
+
+@pytest_asyncio.fixture
+async def user(db_session: AsyncSession) -> User:
+    fresh_user = User(
+        id=uuid4(),
+        username=TEST_USER_USERNAME,
+        email=TEST_USER_EMAIL,
+        is_activated=True,
+        hashed_password=get_password_hash(TEST_USER_PASSWORD),
+        email_blind_index=get_blind_index(TEST_USER_EMAIL),
+    )
+    db_session.add(fresh_user)
+    db_session.add(Wallet(user_id=fresh_user.id))
+    await db_session.commit()
+    await db_session.refresh(fresh_user)
+    return fresh_user
+
+@pytest_asyncio.fixture
+async def requester_user(db_session: AsyncSession) -> User:
+    fresh_user = User(
+        id=uuid4(),
+        username=TEST_USER_USERNAME,
+        email=TEST_USER_EMAIL,
+        is_activated=True,
+        hashed_password=get_password_hash(TEST_USER_PASSWORD),
+        email_blind_index=get_blind_index(TEST_USER_EMAIL),
+        roles=[Role.CLIENT],
+    )
+    db_session.add(fresh_user)
+    db_session.add(Wallet(user_id=fresh_user.id))
+    await db_session.commit()
+    await db_session.refresh(fresh_user)
+    return fresh_user
+
+# Zalogowani użytkownicy
+
+@pytest.fixture
+def authenticated_client(client: TestClient, user: User) -> TestClient:
+    response = client.post(
+        "/auth/login",
+        data={
+            "username": TEST_USER_USERNAME,
+            "password": TEST_USER_PASSWORD,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert client.cookies.get("session_id") is not None
+    return client
+
+@pytest_asyncio.fixture
+async def requester_client(client: TestClient, requester_user: User) -> TestClient:
+    response = client.post(
+        "/auth/login",
+        data={
+            "username": TEST_USER_USERNAME,
+            "password": TEST_USER_PASSWORD,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert client.cookies.get("session_id") is not None
+
+    response = client.patch(
+        f"/users/{requester_user.id}/roles",
+        json={"role": "client"},
+    )
+
+    return client
+
+# Admin context
+
+@pytest.fixture
+def admin_context() -> CurrentUserContext:
+    return CurrentUserContext(
+        session_id="test-admin-session",
+        user_id=uuid4(),
+        username="test-admin",
+        is_superuser=True,
+        is_totp_enabled=False,
+    )
+
+
+@pytest.fixture
+def override_admin(admin_context: CurrentUserContext):
+    dependency = get_args(AdminUser)[1].dependency
+
+    async def override() -> CurrentUserContext:
+        return admin_context
+
+    app.dependency_overrides[dependency] = override
+    yield admin_context
+    app.dependency_overrides.pop(dependency, None)

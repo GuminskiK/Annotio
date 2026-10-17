@@ -4,7 +4,7 @@ import json
 import pytest
 
 from src.app.core.config import settings
-from tests.conftest import TEST_USER_PASSWORD, TEST_USER_USERNAME
+from tests.conf_and_utils.variables_and_payloads import TEST_USER_USERNAME, TEST_USER_PASSWORD
 
 
 @pytest.mark.asyncio

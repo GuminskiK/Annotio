@@ -2,8 +2,7 @@ import pytest
 import re
 from fastapi import BackgroundTasks
 from src.app.modules.auth.models.Users import User
-from tests.conftest import TEST_USER_USERNAME
-from tests.modules.auth.test_user_creation import TEST_USER_EMAIL
+from tests.conf_and_utils.variables_and_payloads import TEST_USER_USERNAME
 from sqlmodel import select
 from src.app.modules.auth.utils.auth_utils import verify_password
 from src.app.modules.auth.services.users_service import change_password, send_change_password_mail
@@ -62,10 +61,10 @@ async def test_invalid_token_for_password_reset(client):
     assert activation_response.status_code == 400
 
 @pytest.mark.asyncio
-async def test_username_change(authorized_client, user, db_session):
+async def test_username_change(authenticated_client, user, db_session):
     new_username = "NewTestUser"
 
-    response = authorized_client.patch(
+    response = authenticated_client.patch(
         "/users/me",
         json={"username": new_username}
     )
@@ -80,9 +79,9 @@ async def test_username_change(authorized_client, user, db_session):
     assert updated_user.username == new_username
 
 @pytest.mark.asyncio
-async def test_password_change(authorized_client, user, db_session):
+async def test_password_change(authenticated_client, user, db_session):
 
-    response = authorized_client.patch(
+    response = authenticated_client.patch(
         "/users/me",
         json={"plain_password": NEW_PASSWORD}
     )

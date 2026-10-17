@@ -1,0 +1,88 @@
+from collections.abc import AsyncGenerator
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from src.app.core.rate_limiting import limiter
+from src.app.deps.dbs import db_deps
+from src.app.deps.users import auth_dependency
+from src.app.main import app
+from src.app.modules.auth.models.Users import User
+from src.app.modules.finance.models.PaymentOperation import PaymentOperation, PaymentOperationType
+from src.app.modules.finance.models.Transaction import Transaction, TransactionType
+from src.app.modules.finance.models.Wallet import Wallet
+from tests.conf_and_utils.FakeServices import FakeAsyncRedis, FakeMailpit, FakeObjectStorage
+from tests.conf_and_utils.sql_lite import TestingSessionLocal, engine
+
+limiter.enabled = False
+
+
+@pytest.fixture
+def client(
+    db_session: AsyncSession,
+    fake_redis: FakeAsyncRedis,
+    mailpit: FakeMailpit,
+    localstack: FakeObjectStorage,
+):
+    async def override_session() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    def override_redis() -> FakeAsyncRedis:
+        return fake_redis
+
+    app.dependency_overrides[db_deps.get_session] = override_session
+    app.dependency_overrides[db_deps.get_redis] = override_redis
+    original_auth_redis = auth_dependency.redis
+    original_engine = db_deps.engine
+    original_session_factory = db_deps.AsyncSessionLocal
+    original_redis = db_deps.redis_url
+    setattr(auth_dependency, "redis", fake_redis)
+    db_deps.engine = engine
+    db_deps.AsyncSessionLocal = TestingSessionLocal
+    setattr(db_deps, "redis_url", fake_redis)
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        db_deps.engine = original_engine
+        db_deps.AsyncSessionLocal = original_session_factory
+        setattr(db_deps, "redis_url", original_redis)
+        setattr(auth_dependency, "redis", original_auth_redis)
+        app.dependency_overrides.pop(db_deps.get_session, None)
+        app.dependency_overrides.pop(db_deps.get_redis, None)
+
+
+@pytest.fixture
+async def wallet(db_session: AsyncSession, finance_user: User) -> Wallet:
+    result = await db_session.get(Wallet, finance_user.id)
+    assert result is not None
+    return result
+
+
+@pytest.fixture
+def transaction_factory(wallet: Wallet):
+    def factory(
+        amount: Decimal = Decimal("10.00"),
+        transaction_type: TransactionType = TransactionType.DEPOSIT,
+    ) -> Transaction:
+        return Transaction(wallet_id=wallet.user_id, amount=amount, type=transaction_type)
+
+    return factory
+
+
+@pytest.fixture
+async def payment_operation_factory(finance_user: User, db_session: AsyncSession):
+    async def factory(
+        amount: Decimal = Decimal("10.00"),
+        operation_type: PaymentOperationType = PaymentOperationType.DEPOSIT,
+    ) -> PaymentOperation:
+        operation = PaymentOperation(user_id=finance_user.id, amount=amount, type=operation_type)
+        db_session.add(operation)
+        await db_session.commit()
+        await db_session.refresh(operation)
+        return operation
+
+    return factory
