@@ -1,10 +1,13 @@
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
+from src.app.modules.campaigns.models.Campaigns import Campaign
+from src.app.modules.auth.models.Users import User
+from src.app.modules.finance.models.Wallet import Wallet
 from src.app.core.config import settings
-from src.app.core.exceptions import BadRequestException
+from src.app.core.exceptions import BadRequestException, UserNotFoundException, WalletNotFoundException, CampaignNotFoundException
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.utils.finance_utils import (
     _get_wallet_for_update,
@@ -151,6 +154,59 @@ async def release_funds(
         reference_id=reference_id,
         description=description,
     )
+    session.add(transaction)
+    if commit:
+        await session.commit()
+        await session.refresh(transaction)
+    return transaction
+
+async def pay_the_worker(
+    session: AsyncSession,
+    worker_id: UUID,
+    campaign_id: UUID,
+    amount: Decimal,
+    reference_id: UUID,
+    commit: bool = True,
+) -> Transaction:
+    
+    amount = _validate_amount(amount)
+    db_campaign = await session.exec(select(Campaign).where(Campaign.id == campaign_id).with_for_update())
+    campaign = db_campaign.one_or_none()
+
+    if not campaign:
+        raise CampaignNotFoundException()
+    
+    # to nie powinno móc się wydarzyć
+    if campaign.locked_budget < amount:
+        raise BadRequestException("Insufficient locked balance")
+
+    requester_wallet = await _get_wallet_for_update(session, campaign.client_id)
+    if requester_wallet.locked_balance < amount:
+        raise BadRequestException("Insufficient locked wallet balance")
+
+    worker_wallet = await _get_wallet_for_update(session, worker_id)
+
+    campaign.locked_budget -= amount
+    requester_wallet.locked_balance -= amount
+    worker_wallet.available_balance += amount
+
+    release_reference = uuid5(NAMESPACE_URL, f"requester-release:{reference_id}")
+    session.add(Transaction(
+        wallet_id=requester_wallet.user_id,
+        amount=amount,
+        type=TransactionType.RELEASE_FUNDS,
+        reference_id=release_reference,
+        description="Release campaign funds for accepted task",
+    ))
+
+    transaction = Transaction(
+        wallet_id=worker_wallet.user_id,
+        amount=amount,
+        type=TransactionType.PAYOUT,
+        reference_id=reference_id,
+        description="Task payout",
+    )
+    
     session.add(transaction)
     if commit:
         await session.commit()

@@ -112,7 +112,8 @@ async def change_status(
     session: AsyncSession,
     assignment_id: UUID,
     old_status: TaskAssignmentStatus,
-    new_status: TaskAssignmentStatus
+    new_status: TaskAssignmentStatus,
+    commit: bool = True,
 ) -> TaskAssignment:
     result = await session.exec(
         select(TaskAssignment)
@@ -130,8 +131,9 @@ async def change_status(
     assignment.status = new_status
 
     session.add(assignment)
-    await session.commit()
-    await session.refresh(assignment)
+    if commit:
+        await session.commit()
+        await session.refresh(assignment)
 
     return assignment
 

@@ -6,7 +6,10 @@ from fastapi.testclient import TestClient
 import pytest
 import pytest_asyncio
 from src.app.main import app
-from tests.conf_and_utils.variables_and_payloads import TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_USER_USERNAME
+from tests.conf_and_utils.variables_and_payloads import (
+    TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_USER_USERNAME,
+    TEST_REQUESTER_USERNAME, TEST_REQUESTER_EMAIL, TEST_REQUESTER_PASSWORD
+)
 from src.app.modules.finance.models.Wallet import Wallet
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.auth.utils.auth_utils import get_password_hash
@@ -35,25 +38,26 @@ async def user(db_session: AsyncSession) -> User:
 
 @pytest_asyncio.fixture
 async def requester_user(db_session: AsyncSession) -> User:
-    fresh_user = User(
+    requester_user = User(
         id=uuid4(),
-        username=TEST_USER_USERNAME,
-        email=TEST_USER_EMAIL,
+        username=TEST_REQUESTER_USERNAME,
+        email=TEST_REQUESTER_EMAIL,
         is_activated=True,
-        hashed_password=get_password_hash(TEST_USER_PASSWORD),
-        email_blind_index=get_blind_index(TEST_USER_EMAIL),
+        hashed_password=get_password_hash(TEST_REQUESTER_PASSWORD),
+        email_blind_index=get_blind_index(TEST_REQUESTER_EMAIL),
         roles=[Role.CLIENT],
     )
-    db_session.add(fresh_user)
-    db_session.add(Wallet(user_id=fresh_user.id))
+    db_session.add(requester_user)
+    db_session.add(Wallet(user_id=requester_user.id))
     await db_session.commit()
-    await db_session.refresh(fresh_user)
-    return fresh_user
+    await db_session.refresh(requester_user)
+    return requester_user
 
 # Zalogowani użytkownicy
 
 @pytest.fixture
-def authenticated_client(client: TestClient, user: User) -> TestClient:
+def authenticated_client(client_factory, user: User) -> TestClient:
+    client = client_factory()
     response = client.post(
         "/auth/login",
         data={
@@ -65,13 +69,14 @@ def authenticated_client(client: TestClient, user: User) -> TestClient:
     assert client.cookies.get("session_id") is not None
     return client
 
-@pytest_asyncio.fixture
-async def requester_client(client: TestClient, requester_user: User) -> TestClient:
+@pytest.fixture
+def requester_client(client_factory, requester_user: User) -> TestClient:
+    client = client_factory()
     response = client.post(
         "/auth/login",
         data={
-            "username": TEST_USER_USERNAME,
-            "password": TEST_USER_PASSWORD,
+            "username": TEST_REQUESTER_USERNAME,
+            "password": TEST_REQUESTER_PASSWORD,
         },
     )
     assert response.status_code == 200, response.text

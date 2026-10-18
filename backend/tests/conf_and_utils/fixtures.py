@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from decimal import Decimal
 
 import pytest
@@ -20,7 +20,7 @@ limiter.enabled = False
 
 
 @pytest.fixture
-def client(
+def client_factory(
     db_session: AsyncSession,
     fake_redis: FakeAsyncRedis,
     mailpit: FakeMailpit,
@@ -43,10 +43,19 @@ def client(
     db_deps.AsyncSessionLocal = TestingSessionLocal
     setattr(db_deps, "redis_url", fake_redis)
 
+    clients: list[TestClient] = []
+
+    def factory() -> TestClient:
+        test_client = TestClient(app)
+        test_client.__enter__()
+        clients.append(test_client)
+        return test_client
+
     try:
-        with TestClient(app) as test_client:
-            yield test_client
+        yield factory
     finally:
+        for test_client in reversed(clients):
+            test_client.__exit__(None, None, None)
         db_deps.engine = original_engine
         db_deps.AsyncSessionLocal = original_session_factory
         setattr(db_deps, "redis_url", original_redis)
@@ -56,8 +65,13 @@ def client(
 
 
 @pytest.fixture
-async def wallet(db_session: AsyncSession, finance_user: User) -> Wallet:
-    result = await db_session.get(Wallet, finance_user.id)
+def client(client_factory: Callable[[], TestClient]) -> TestClient:
+    return client_factory()
+
+
+@pytest.fixture
+async def wallet(db_session: AsyncSession, user: User) -> Wallet:
+    result = await db_session.get(Wallet, user.id)
     assert result is not None
     return result
 

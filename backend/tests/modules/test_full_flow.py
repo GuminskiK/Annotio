@@ -1,37 +1,42 @@
+from asyncio import tasks
 from decimal import Decimal
 from uuid import UUID
 
 import pytest
 from sqlmodel import select
 
+from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAssignmentStatus
+from src.app.modules.tasks.models.Tasks import Task
 from src.app.core.config import settings
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.finance.models.Wallet import Wallet
 from tests.conf_and_utils.variables_and_payloads import TEST_USER_EMAIL, campaign_payload, task_payload
 
 @pytest.mark.asyncio
-async def test_prepare(
+async def test_flow(
+    requester_client,
+    requester_user,
     authenticated_client,
     user,
     db_session,
 ):
-    wallet = await db_session.get(Wallet, user.id)
+    wallet = await db_session.get(Wallet, requester_user.id)
     assert wallet is not None
     wallet.available_balance = Decimal("10.00")
     db_session.add(wallet)
     await db_session.commit()
 
-    campaign_response = authenticated_client.post("/campaigns", json=campaign_payload())
+    campaign_response = requester_client.post("/campaigns", json=campaign_payload())
     assert campaign_response.status_code == 201
     campaign_id = campaign_response.json()["id"]
 
-    task_response = authenticated_client.post(
+    task_response = requester_client.post(
         "/tasks",
         json=task_payload(campaign_id, reward="2.50", required_assignments=1)
     )
     assert task_response.status_code == 201
 
-    activate_response = authenticated_client.patch(f"/campaigns/{campaign_id}/activate")
+    activate_response = requester_client.patch(f"/campaigns/{campaign_id}/activate")
     assert activate_response.status_code == 200
 
     campaign = await db_session.get(Campaign, UUID(campaign_id))
@@ -43,3 +48,86 @@ async def test_prepare(
     assert wallet.available_balance == Decimal("7.50")
     assert wallet.locked_balance == Decimal("2.50")
 
+    tasks = authenticated_client.get(f"/tasks?campaign_id={campaign_id}")
+
+    assert tasks.status_code == 200
+    tasks_data = tasks.json()
+
+    assert tasks_data["total"] == 1
+    assert len(tasks_data["items"]) == 1
+
+    task = tasks_data["items"][0]
+
+    assert task["id"] is not None
+    assert task["campaign_id"] == campaign_id
+    assert task["reward"] == "2.50"
+    assert task["required_assignments"] == 1
+
+    resp = authenticated_client.post(
+        "/task_assignments/reserve",
+        json={"task_id": task["id"]},
+    )
+    assert resp.status_code == 201
+
+    assignments = await db_session.exec(
+        select(TaskAssignment).where(TaskAssignment.worker_id == user.id)
+    )
+    assignment = assignments.all()[0]
+
+    assert assignment.task_id == UUID(task["id"])
+    assert assignment.worker_id == user.id
+    assert assignment.status == TaskAssignmentStatus.RESERVED
+    assert assignment.token is not None
+    assert assignment.reserved_at is not None
+    assert assignment.expires_at is not None
+
+    resp = authenticated_client.get(
+        f"/task_assignments/{assignment.id}/view"
+    )
+
+    assert resp.status_code == 200
+    assignment_view = resp.json()
+
+    assert assignment_view["task_id"] == task["id"]
+    assert assignment_view["task_content_type"] == "text"
+    assert assignment_view["task_answer_type"] == "text"
+
+    resp = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.token}",
+        json={"answer": "Resp test"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "SUBMITTED"
+    assert resp.json()["submitted_at"] is not None
+
+    assignment_result = await db_session.exec(
+        select(TaskAssignment).where(
+            TaskAssignment.id == assignment.id)
+    )
+
+    saved_assignment = assignment_result.one()
+
+    assert saved_assignment.status == TaskAssignmentStatus.SUBMITTED
+    assert saved_assignment.result_data_json == {
+        "answer": "Resp test"
+    }
+    assert saved_assignment.submitted_at is not None
+
+    review_response = requester_client.post(
+        f"/task_assignments/accept/{assignment.id}"
+    )
+
+    assert review_response.status_code == 200
+
+    reviewed_assignment = review_response.json()
+
+    assert reviewed_assignment["id"] == str(assignment.id)
+    assert reviewed_assignment["status"] == "ACCEPTED"
+
+
+    await db_session.refresh(wallet)
+    assert wallet.locked_balance == Decimal("0.00")
+
+    wallet = await db_session.get(Wallet, user.id)
+    assert wallet.available_balance == Decimal("2.50")
