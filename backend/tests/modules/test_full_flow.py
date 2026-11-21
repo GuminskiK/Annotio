@@ -131,3 +131,21 @@ async def test_flow(
 
     wallet = await db_session.get(Wallet, user.id)
     assert wallet.available_balance == Decimal("2.50")
+
+    resp = requester_client.get(f"/export/campaign/{campaign_id}")
+    assert resp.status_code == 200
+    export_data = resp.json()
+    assert export_data["campaign_id"] == str(campaign_id)
+    assert len(export_data["results"]) == 1
+    assert export_data["results"][0]["task_id"] == str(task["id"])
+    assert len(export_data["results"][0]["results"]) == 1
+    assert export_data["results"][0]["results"][0]["answer"] == "Resp test"
+
+    resp = requester_client.get(f"/export/task/{task['id']}")
+    assert resp.status_code == 200
+    export_data = resp.json()
+    assert export_data["task_id"] == str(task["id"])
+
+    resp = requester_client.get(f"/stats/task/{task['id']}")
+    assert resp.status_code == 200
+    stats_data = resp.json()

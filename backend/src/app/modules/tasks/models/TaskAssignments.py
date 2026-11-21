@@ -39,15 +39,8 @@ class TaskAssignment(TaskAssignmentBase, table=True):
 class TaskAssignmentCreate(TaskAssignmentBase):
     pass
 
-
 class TaskAssignmentRead(TaskAssignmentBase):
     id: uuid.UUID
     token: str
     reserved_at: datetime
     submitted_at: datetime | None
-
-
-class TaskAssignmentUpdate(SQLModel):
-    status: TaskAssignmentStatus | None = None
-    result_data_json: dict[str, Any] | None = None
-    submitted_at: datetime | None = None
