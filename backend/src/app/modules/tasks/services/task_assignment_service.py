@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.exceptions import (
@@ -16,11 +17,16 @@ from src.app.modules.tasks.models.TaskAssignments import (
 from src.app.modules.tasks.models.Tasks import Task
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskViews import TaskAssignmentView, TaskResourceView
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 active_statuses = (
     TaskAssignmentStatus.RESERVED,
     TaskAssignmentStatus.SUBMITTED,
     TaskAssignmentStatus.ACCEPTED,
+    TaskAssignmentStatus.REJECTED_PENDING,
+    TaskAssignmentStatus.DISPUTED,
 )
 
 async def reserve_task(
@@ -38,6 +44,7 @@ async def reserve_task(
     task = task_result.one_or_none()
 
     if task is None:
+        logger.warning("task_reservation_failed_task_not_found", task_id=str(task_id), worker_id=str(worker_id))
         raise TaskNotFoundException()
 
 
@@ -47,12 +54,22 @@ async def reserve_task(
         .where(
             TaskAssignment.task_id == task_id,
             cast(Any, TaskAssignment.status).in_(active_statuses),
-            TaskAssignment.expires_at > func.now()
+            or_(
+                TaskAssignment.status != TaskAssignmentStatus.RESERVED,
+                TaskAssignment.expires_at > func.now(),
+            ),
         )
     )
     active_count = count_result.one()
 
     if active_count >= task.required_assignments:
+        logger.warning(
+            "task_reservation_failed_no_slots",
+            task_id=str(task_id),
+            worker_id=str(worker_id),
+            active_count=active_count,
+            required_assignments=task.required_assignments,
+        )
         raise TaskAlreadyReservedException()
 
     assignment = TaskAssignment(
@@ -66,6 +83,13 @@ async def reserve_task(
     session.add(assignment)
     await session.commit()
     await session.refresh(assignment)
+    logger.info(
+        "task_reserved",
+        assignment_id=str(assignment.id),
+        task_id=str(task_id),
+        worker_id=str(worker_id),
+        expires_at=assignment.expires_at.isoformat(),
+    )
 
     return assignment
 
@@ -84,6 +108,7 @@ async def fetch_task_assignment_by_token(
     )
     assignment = result.one_or_none()
     if assignment is None:
+        logger.warning("task_assignment_fetch_failed_token", user_id=str(user_id))
         raise TaskAssignmentNotFoundException()
     return assignment
 
@@ -96,6 +121,12 @@ async def submit_task_assignment(
     assignment = await fetch_task_assignment_by_token(session, token, user_id)
 
     if assignment.status != TaskAssignmentStatus.RESERVED:
+        logger.warning(
+            "task_assignment_submit_invalid_status",
+            assignment_id=str(assignment.id),
+            worker_id=str(user_id),
+            status=assignment.status.value,
+        )
         raise TaskNotFoundException()
 
     assignment.status = TaskAssignmentStatus.SUBMITTED
@@ -105,6 +136,12 @@ async def submit_task_assignment(
     session.add(assignment)
     await session.commit()
     await session.refresh(assignment)
+    logger.info(
+        "task_assignment_submitted",
+        assignment_id=str(assignment.id),
+        task_id=str(assignment.task_id),
+        worker_id=str(user_id),
+    )
 
     return assignment
 
@@ -123,17 +160,39 @@ async def change_status(
     assignment = result.one_or_none()
 
     if assignment is None:
+        logger.warning("task_assignment_status_failed_not_found", assignment_id=str(assignment_id))
         raise TaskAssignmentNotFoundException()
 
     if assignment.status != old_status:
+        logger.warning(
+            "task_assignment_status_transition_invalid",
+            assignment_id=str(assignment_id),
+            old_status=old_status.value,
+            actual_status=assignment.status.value,
+            new_status=new_status.value,
+        )
         raise TaskNotFoundException()
 
     assignment.status = new_status
+    if new_status == TaskAssignmentStatus.SUBMITTED:
+        assignment.submitted_at = datetime.now(timezone.utc)
+    elif new_status == TaskAssignmentStatus.REJECTED_PENDING:
+        assignment.rejected_at = datetime.now(timezone.utc)
+    elif new_status == TaskAssignmentStatus.REJECTED:
+        assignment.rejected_at = assignment.rejected_at or datetime.now(timezone.utc)
 
     session.add(assignment)
     if commit:
         await session.commit()
         await session.refresh(assignment)
+    logger.info(
+        "task_assignment_status_changed",
+        assignment_id=str(assignment.id),
+        task_id=str(assignment.task_id),
+        worker_id=str(assignment.worker_id),
+        old_status=old_status.value,
+        new_status=new_status.value,
+    )
 
     return assignment
 

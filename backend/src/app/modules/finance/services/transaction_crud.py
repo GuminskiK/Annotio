@@ -9,6 +9,9 @@ from src.app.core.exceptions import (
 )
 from src.app.modules.auth.utils.users_utils import get_user_by_id
 from src.app.modules.finance.models.Transaction import Transaction
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 async def fetch_transaction_by_id(session: AsyncSession, Transaction_id: UUID, owner_id: UUID):
@@ -25,6 +28,7 @@ async def fetch_transaction_by_id(session: AsyncSession, Transaction_id: UUID, o
     transaction = result.one_or_none()
 
     if not transaction:
+        logger.warning("transaction_fetch_failed", transaction_id=str(Transaction_id), owner_id=str(owner_id))
         raise TransactionNotFoundException()
 
     return transaction

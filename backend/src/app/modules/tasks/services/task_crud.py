@@ -28,6 +28,9 @@ from src.app.modules.tasks.models.Tasks import (
 from src.app.core.storage import object_storage
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.core.config import settings
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
 
@@ -57,6 +60,14 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
     session.add(db_task)
     await session.commit()
     await session.refresh(db_task)
+    logger.info(
+        "task_created",
+        task_id=str(db_task.id),
+        campaign_id=str(db_task.campaign_id),
+        owner_id=str(owner_id),
+        reward=str(db_task.reward),
+        required_assignments=db_task.required_assignments,
+    )
 
     return db_task
 
@@ -75,6 +86,7 @@ async def upload_task_files(
         raise TaskNotFoundException()
 
     if task.task_content_type == TaskContentType.TEXT:
+        logger.warning("task_resource_upload_rejected_text_task", task_id=str(task_id), owner_id=str(owner_id))
         raise ValueError("Text tasks do not accept resource files")
 
     resources: list[ResourceFile] = []
@@ -100,6 +112,12 @@ async def upload_task_files(
     await session.commit()
     for resource in resources:
         await session.refresh(resource)
+    logger.info(
+        "task_resources_uploaded",
+        task_id=str(task_id),
+        owner_id=str(owner_id),
+        resource_count=len(resources),
+    )
     return resources
 
 
@@ -189,6 +207,7 @@ async def update_task(session: AsyncSession, task_update: TaskUpdate, task_id: U
     db_task = result.one_or_none()
 
     if not db_task:
+        logger.warning("task_update_failed_not_found", task_id=str(task_id), owner_id=str(owner_id))
         raise TaskNotFoundException()
 
     update_data = task_update.model_dump(exclude_unset=True)
@@ -199,6 +218,7 @@ async def update_task(session: AsyncSession, task_update: TaskUpdate, task_id: U
     session.add(db_task)
     await session.commit()
     await session.refresh(db_task)
+    logger.info("task_updated", task_id=str(task_id), owner_id=str(owner_id))
 
     return db_task
 
@@ -209,11 +229,14 @@ async def delete_task(session: AsyncSession, task_id: UUID, owner_id: UUID):
     db_task = result.one_or_none()
 
     if not db_task:
+        logger.warning("task_delete_failed_not_found", task_id=str(task_id), owner_id=str(owner_id))
         raise TaskNotFoundException()
 
     if db_task.assignments:
+        logger.warning("task_delete_rejected_has_assignments", task_id=str(task_id), owner_id=str(owner_id))
         raise TaskAlreadyHaveAssignmentException()
 
     await session.delete(db_task)
     await session.commit()
+    logger.info("task_deleted", task_id=str(task_id), owner_id=str(owner_id))
 

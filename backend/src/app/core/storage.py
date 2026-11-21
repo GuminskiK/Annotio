@@ -5,6 +5,9 @@ from pathlib import Path
 
 from minio import Minio
 from src.app.core.config import settings
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class ObjectStorage:
@@ -43,6 +46,13 @@ class ObjectStorage:
             len(data),
             content_type,
         )
+        logger.info(
+            "object_storage_uploaded",
+            bucket=self.bucket,
+            object_name=object_name,
+            content_type=content_type,
+            size_bytes=len(data),
+        )
         return object_name
 
     def _download_sync(self, object_name: str) -> tuple[bytes, str]:
@@ -55,7 +65,15 @@ class ObjectStorage:
 
     async def download(self, object_name: str) -> tuple[bytes, str]:
         await self.ensure_bucket()
-        return await asyncio.to_thread(self._download_sync, object_name)
+        data, content_type = await asyncio.to_thread(self._download_sync, object_name)
+        logger.info(
+            "object_storage_downloaded",
+            bucket=self.bucket,
+            object_name=object_name,
+            content_type=content_type,
+            size_bytes=len(data),
+        )
+        return data, content_type
 
 
 object_storage = ObjectStorage()

@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import asyncio
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,7 +7,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from src.app.core.config import settings
 from src.app.core.health import check_db, check_disk, check_redis
-from src.app.core.logger import setup_logging
+from src.app.core.logger import get_logger, setup_logging
 from src.app.core.logging_middleware import StructlogMiddleware
 from src.app.core.rate_limiting import custom_rate_limit_handler, limiter
 from src.app.deps.dbs import db_deps, db_session, redis_client
@@ -14,11 +15,15 @@ from src.app.modules.auth.routers import apikeys, auth, sessions, two_fa, users
 from src.app.modules.finance.routers import payment_operations, transactions, wallet
 from src.app.modules.campaigns.routers import campaigns
 from src.app.modules.tasks.routers import task_assignments, tasks, stats, export
+from src.app.modules.audit.routers import ranking
 
 setup_logging(json_logs=False, log_level="INFO")  # SET json_logs=True for Sentry/Loki!
+main_logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from src.app.modules.audit.services.quality_worker import quality_worker
+
     import json
 
     from sqlalchemy.orm import selectinload
@@ -32,6 +37,7 @@ async def lifespan(app: FastAPI):
 
     async with db_deps.engine.begin() as connection:
         await connection.run_sync(SQLModel.metadata.create_all)
+    main_logger.info("database_schema_initialized")
 
     async with db_deps.AsyncSessionLocal() as session:
         query = select(User).options(selectinload(User.api_keys)) # type: ignore[arg-type]
@@ -69,8 +75,16 @@ async def lifespan(app: FastAPI):
 
             session.add(admin_user)
             await session.commit()
+            main_logger.info("initial_admin_created", username=admin_user.username)
 
-    yield
+    app.state.quality_worker_task = asyncio.create_task(quality_worker())
+    main_logger.info("application_started", quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS)
+
+    try:
+        yield
+    finally:
+        app.state.quality_worker_task.cancel()
+        main_logger.info("application_shutdown")
 
 app = FastAPI(
     lifespan=lifespan,     
@@ -96,6 +110,7 @@ app.include_router(tasks.router)
 app.include_router(task_assignments.router)
 app.include_router(stats.router)
 app.include_router(export.router)
+app.include_router(ranking.router)
 
 origins = [
     "http://localhost.tiangolo.com",

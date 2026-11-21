@@ -17,7 +17,9 @@ class TaskAssignmentStatus(str, Enum):
     RESERVED = "RESERVED"
     SUBMITTED = "SUBMITTED"
     ACCEPTED = "ACCEPTED"
+    REJECTED_PENDING = "REJECTED_PENDING"
     REJECTED = "REJECTED"
+    DISPUTED = "DISPUTED"
     EXPIRED = "EXPIRED"
 
 
@@ -33,6 +35,8 @@ class TaskAssignment(TaskAssignmentBase, table=True):
     reserved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     token: str = Field(default_factory=lambda: hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest())
     submitted_at: datetime | None = None
+    rejected_at: datetime | None = None
+    quality_processed_at: datetime | None = None
     task: "Task" = Relationship(back_populates="assignments")
     worker: "User" = Relationship(back_populates="task_assignments")
 
@@ -44,3 +48,5 @@ class TaskAssignmentRead(TaskAssignmentBase):
     token: str
     reserved_at: datetime
     submitted_at: datetime | None
+    rejected_at: datetime | None
+    quality_processed_at: datetime | None

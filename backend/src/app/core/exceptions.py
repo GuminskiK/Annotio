@@ -65,6 +65,11 @@ class TaskAssignmentNotFoundException(ResourceNotFoundException):
 class ResourceFileNotFoundException(ResourceNotFoundException):
     def __init__(self, resource_name: str = "Resource File"):
         super().__init__(resource_name=resource_name)
+
+class RankingNotFoundException(ResourceNotFoundException):
+    def __init__(self, resource_name: str = "Ranking"):
+        super().__init__(resource_name=resource_name)
+
 ##########################
 
 class AdminForibiddenFromCreatingApiKeyException(ForbiddenException):
@@ -148,7 +153,15 @@ class TimeLimitTooShortException(BadRequestException):
 class RewardTooLowException(BadRequestException):
     def __init__(self, detail: str = "Bad Request"):
         super().__init__(detail=f"Reward must be at least {settings.MIN_REWARD_AMOUNT}")
-####
+
+
+class TotalTasksTooLowException(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail=f"Total tasks must be at least {settings.MIN_RANKING_TASK_NUMBER}")
+
+class TotalTasksCannotBeZeroException(BadRequestException):
+    def __init__(self, detail: str = "Bad Request"):
+        super().__init__(detail="Total tasks cannot be zero when calculating ranking score")
 
 class Invalid2FACodeException(UnauthorizedException):
     def __init__(self, detail: str = "Unauthorized"):

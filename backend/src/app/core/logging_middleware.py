@@ -1,4 +1,5 @@
 import time
+import uuid
 
 import structlog
 from fastapi import Request
@@ -10,6 +11,7 @@ logger = structlog.get_logger("api.access")
 class StructlogMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         structlog.contextvars.clear_contextvars()
+        request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
 
         # Add basic request info to context
         # e.g. structural log fields injected to all logs in current request
@@ -17,7 +19,8 @@ class StructlogMiddleware(BaseHTTPMiddleware):
         structlog.contextvars.bind_contextvars(
             method=request.method,
             path=request.url.path,
-            ip=client_ip
+            ip=client_ip,
+            request_id=request_id,
         )
 
         start_time = time.perf_counter()
@@ -29,6 +32,7 @@ class StructlogMiddleware(BaseHTTPMiddleware):
             logger.info("request_completed",
                         status_code=response.status_code,
                         process_time_ms=round(process_time * 1000, 2))
+            response.headers["x-request-id"] = request_id
 
             return response
 

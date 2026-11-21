@@ -9,6 +9,7 @@ from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
     from app.modules.finance.models.Wallet import Wallet
+    from app.modules.audit.models.QualityMetric import QualityMetric
 
     from .APIKeys import APIKey
     from .BackupCodes import BackupCode
@@ -61,6 +62,7 @@ class User(UserBase, table=True):
     # profile: Optional["UserProfile"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     # consents: List["UserConsent"] = Relationship(back_populates="user")
     wallet: Optional["Wallet"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
+    quality_metric: Optional["QualityMetric"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     campaigns: list["Campaign"] = Relationship(back_populates="client")
     task_assignments: list["TaskAssignment"] = Relationship(back_populates="worker")
 

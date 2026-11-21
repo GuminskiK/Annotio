@@ -10,6 +10,7 @@ from src.app.modules.tasks.models.Tasks import Task
 from src.app.core.config import settings
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.audit.models.QualityMetric import QualityMetric
 from tests.conf_and_utils.variables_and_payloads import TEST_USER_EMAIL, campaign_payload, task_payload
 
 @pytest.mark.asyncio
@@ -124,6 +125,12 @@ async def test_flow(
 
     assert reviewed_assignment["id"] == str(assignment.id)
     assert reviewed_assignment["status"] == "ACCEPTED"
+
+    quality_metric = await db_session.get(QualityMetric, user.id)
+    assert quality_metric is not None
+    assert quality_metric.total_tasks == 1
+    assert quality_metric.rejected_tasks == 0
+    assert quality_metric.rejection_rate == 0.0
 
 
     await db_session.refresh(wallet)

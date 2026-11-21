@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
@@ -79,8 +79,12 @@ async def post_reject_task_assignment(session: db_session, assignment_id: UUID):
     return await reject_task_assignment(session, assignment_id)
 
 @router.post("/dispute/{assignment_id}", response_model=TaskAssignmentRead)
-async def post_dispute_rejection(session: db_session, assignment_id: UUID):
-    return await dispute_rejection(session, assignment_id)
+async def post_dispute_rejection(
+    session: db_session,
+    assignment_id: UUID,
+    worker_reason: str = Body(..., embed=True),
+):
+    return await dispute_rejection(session, assignment_id, worker_reason)
 
 @router.post("/auditor_won_dispute/{assignment_id}", response_model=TaskAssignmentRead)
 async def post_auditor_won_dispute(session: db_session, assignment_id: UUID):

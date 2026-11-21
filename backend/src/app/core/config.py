@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
 
+    MIN_RANKING_TASK_NUMBER: int = 10
+    MAX_REJECTION_RATE: float = 0.4
+    AUTO_ACCEPT_DELAY_HOURS: int = 48
+    REJECTION_APPEAL_HOURS: int = 48
+    QUALITY_WORKER_INTERVAL_SECONDS: int = 60
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

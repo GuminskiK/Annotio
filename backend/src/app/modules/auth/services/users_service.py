@@ -24,6 +24,7 @@ from src.app.modules.auth.models.Tokens import TokenTypes
 from src.app.modules.auth.models.Users import User, UserAccessUpdate, UserCreate, UserUpdate
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.auth.utils.jwt import create_token, decode_token
 from src.app.modules.auth.utils.users_utils import (
     get_blind_index,
@@ -61,6 +62,7 @@ async def create_user(
     )
 
     db_user.wallet = Wallet(user_id=db_user.id)
+    db_user.quality_metric = QualityMetric(user_id=db_user.id)
 
     session.add(db_user)
     await session.commit()
@@ -355,3 +357,26 @@ async def change_password(session: db_session, password_change_token: str, plain
     logger.info("password_changed", user_id=str(user.id))
 
     return user
+
+async def block_user(session: db_session, user_id: UUID):
+    user = await get_user_by_id(session, user_id)
+    if not user:
+        logger.warning("user_block_failed_not_found", user_id=user_id)
+        raise UserNotFoundException()
+    
+    user.is_blocked = True
+    session.add(user)
+
+    from src.app.modules.audit.models.QualityMetric import QualityMetric
+    result = await session.exec(select(QualityMetric).where(QualityMetric.user_id == user_id))
+    metric = result.one_or_none()
+    if metric is not None:
+        metric.blocked = True
+        session.add(metric)
+
+    await session.commit()
+    await session.refresh(user)
+
+    logger.info("user_blocked_succesfully", user_id=user.id)
+
+    return {"message": "User blocked successfully", "is_blocked": True}

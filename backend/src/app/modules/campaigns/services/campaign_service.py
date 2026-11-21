@@ -12,6 +12,9 @@ from src.app.modules.campaigns.models.Campaigns import (
 from src.app.modules.finance.services.transaction_service import lock_funds
 from decimal import Decimal
 from sqlalchemy.orm import selectinload
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 async def create_campaign(session: AsyncSession, campaign: CampaignCreate, user_id: UUID):
     
@@ -20,6 +23,7 @@ async def create_campaign(session: AsyncSession, campaign: CampaignCreate, user_
     session.add(db_campaign)
     await session.commit()
     await session.refresh(db_campaign)
+    logger.info("campaign_created", campaign_id=str(db_campaign.id), client_id=str(user_id))
 
     return db_campaign
 
@@ -46,6 +50,7 @@ async def update_campaign(session: AsyncSession, campaign_update: CampaignUpdate
     db_campaign = result.one_or_none()
 
     if not db_campaign:
+        logger.warning("campaign_update_failed_not_found", campaign_id=str(campaign_id), client_id=str(client_id))
         raise CampaignNotFoundException()
 
     if db_campaign.status != CampaignStatus.DRAFT:
@@ -59,6 +64,7 @@ async def update_campaign(session: AsyncSession, campaign_update: CampaignUpdate
     session.add(db_campaign)
     await session.commit()
     await session.refresh(db_campaign)
+    logger.info("campaign_updated", campaign_id=str(campaign_id), client_id=str(client_id))
 
     return db_campaign
 
@@ -69,10 +75,12 @@ async def delete_campaign(session: AsyncSession, campaign_id: UUID, client_id: U
     db_campaign = result.one_or_none()
 
     if not db_campaign:
+        logger.warning("campaign_delete_failed_not_found", campaign_id=str(campaign_id), client_id=str(client_id))
         raise CampaignNotFoundException()
 
     await session.delete(db_campaign)
     await session.commit()
+    logger.info("campaign_deleted", campaign_id=str(campaign_id), client_id=str(client_id))
 
 
 
@@ -81,6 +89,7 @@ async def activate_campaign(session: AsyncSession, campaign_id: UUID, client_id:
     campaign = result.one_or_none()
 
     if not campaign:
+        logger.warning("campaign_activation_failed_not_found", campaign_id=str(campaign_id), client_id=str(client_id))
         raise CampaignNotFoundException()
 
     if campaign.client_id != client_id:
@@ -106,5 +115,11 @@ async def activate_campaign(session: AsyncSession, campaign_id: UUID, client_id:
     session.add(campaign)
     await session.commit()
     await session.refresh(campaign)
+    logger.info(
+        "campaign_activated",
+        campaign_id=str(campaign.id),
+        client_id=str(client_id),
+        locked_budget=str(required_budget),
+    )
 
     return campaign

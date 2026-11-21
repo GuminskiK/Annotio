@@ -13,6 +13,9 @@ from src.app.modules.finance.utils.finance_utils import (
     _get_wallet_for_update,
     _validate_amount,
 )
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 async def record_deposit(
@@ -52,6 +55,13 @@ async def record_deposit(
     if commit:
         await session.commit()
         await session.refresh(transaction)
+    logger.info(
+        "wallet_deposit_recorded",
+        transaction_id=str(transaction.id),
+        wallet_id=str(wallet.user_id),
+        amount=str(amount),
+        reference_id=str(reference_id) if reference_id else None,
+    )
     return transaction
 
 async def record_withdrawal(
@@ -98,6 +108,13 @@ async def record_withdrawal(
     if commit:
         await session.commit()
         await session.refresh(transaction)
+    logger.info(
+        "wallet_withdrawal_recorded",
+        transaction_id=str(transaction.id),
+        wallet_id=str(wallet.user_id),
+        amount=str(amount),
+        reference_id=str(reference_id) if reference_id else None,
+    )
     return transaction
 
 
@@ -128,6 +145,13 @@ async def lock_funds(
     if commit:
         await session.commit()
         await session.refresh(transaction)
+    logger.info(
+        "wallet_funds_locked",
+        transaction_id=str(transaction.id),
+        wallet_id=str(wallet.user_id),
+        amount=str(amount),
+        reference_id=str(reference_id) if reference_id else None,
+    )
     return transaction
 
 
@@ -158,6 +182,13 @@ async def release_funds(
     if commit:
         await session.commit()
         await session.refresh(transaction)
+    logger.info(
+        "wallet_funds_released",
+        transaction_id=str(transaction.id),
+        wallet_id=str(wallet.user_id),
+        amount=str(amount),
+        reference_id=str(reference_id) if reference_id else None,
+    )
     return transaction
 
 async def pay_the_worker(
@@ -170,6 +201,23 @@ async def pay_the_worker(
 ) -> Transaction:
     
     amount = _validate_amount(amount)
+    existing = await session.exec(
+        select(Transaction).where(
+            Transaction.reference_id == reference_id,
+            Transaction.type == TransactionType.PAYOUT,
+        )
+    )
+    existing_transaction = existing.one_or_none()
+    if existing_transaction is not None:
+        logger.info(
+            "worker_payout_already_processed",
+            worker_id=str(worker_id),
+            campaign_id=str(campaign_id),
+            reference_id=str(reference_id),
+            transaction_id=str(existing_transaction.id),
+        )
+        return existing_transaction
+
     db_campaign = await session.exec(select(Campaign).where(Campaign.id == campaign_id).with_for_update())
     campaign = db_campaign.one_or_none()
 
@@ -211,4 +259,12 @@ async def pay_the_worker(
     if commit:
         await session.commit()
         await session.refresh(transaction)
+    logger.info(
+        "worker_paid",
+        worker_id=str(worker_id),
+        campaign_id=str(campaign_id),
+        amount=str(amount),
+        assignment_id=str(reference_id),
+        transaction_id=str(transaction.id),
+    )
     return transaction

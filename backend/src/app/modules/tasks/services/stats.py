@@ -10,6 +10,9 @@ from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.tasks.models.Stats import CampaignStats, TaskStats
 from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAssignmentStatus
 from src.app.modules.tasks.models.Tasks import Task
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 def _count_by_status(rows: Sequence[tuple[Any, int]]) -> dict[TaskAssignmentStatus, int]:
@@ -56,6 +59,7 @@ async def fetch_task_stats(session: AsyncSession, task_id: UUID, user_id: UUID) 
     )
     task = result.one_or_none()
     if task is None:
+        logger.warning("task_stats_failed_not_found", task_id=str(task_id), user_id=str(user_id))
         raise TaskNotFoundException()
 
     counts = await _assignment_status_counts(session, task_id=task_id)
@@ -84,6 +88,7 @@ async def fetch_campaign_stats(session: AsyncSession, campaign_id: UUID, user_id
         )
     )
     if campaign_result.one_or_none() is None:
+        logger.warning("campaign_stats_failed_not_found", campaign_id=str(campaign_id), user_id=str(user_id))
         raise CampaignNotFoundException()
 
     total_tasks_result = await session.exec(

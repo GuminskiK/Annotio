@@ -14,6 +14,9 @@ from src.app.modules.finance.services.transaction_service import (
     record_withdrawal,
 )
 from src.app.modules.finance.utils.finance_utils import _validate_amount
+from src.app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 async def create_payment_operation(
@@ -38,7 +41,20 @@ async def create_payment_operation(
     previous_operation = existing.one_or_none()
     if previous_operation is not None:
         if previous_operation.amount != amount or previous_operation.type.value != operation_type:
+            logger.warning(
+                "payment_operation_idempotency_conflict",
+                user_id=str(user_id),
+                idempotency_key=idempotency_key,
+                operation_type=operation_type,
+                amount=str(amount),
+            )
             raise BadRequestException("Idempotency key belongs to another operation")
+        logger.info(
+            "payment_operation_idempotency_reused",
+            user_id=str(user_id),
+            operation_id=str(previous_operation.id),
+            idempotency_key=idempotency_key,
+        )
         return previous_operation
 
     try:
@@ -57,6 +73,15 @@ async def create_payment_operation(
     session.add(operation)
     await session.commit()
     await session.refresh(operation)
+    logger.info(
+        "payment_operation_created",
+        operation_id=str(operation.id),
+        user_id=str(user_id),
+        operation_type=operation.type.value,
+        amount=str(amount),
+        idempotency_key=idempotency_key,
+        provider=provider,
+    )
     return operation
 
 
@@ -75,6 +100,7 @@ async def complete_payment_operation(
     if operation is None:
         raise BadRequestException("Payment operation not found")
     if operation.status == PaymentOperationStatus.COMPLETED:
+        logger.info("payment_operation_already_completed", operation_id=str(operation_id))
         return operation
     if operation.status == PaymentOperationStatus.FAILED:
         raise BadRequestException("Payment operation has already failed")
@@ -104,4 +130,12 @@ async def complete_payment_operation(
     session.add(operation)
     await session.commit()
     await session.refresh(operation)
+    logger.info(
+        "payment_operation_completed",
+        operation_id=str(operation.id),
+        user_id=str(operation.user_id),
+        operation_type=operation.type.value,
+        amount=str(operation.amount),
+        provider_reference=provider_reference,
+    )
     return operation
