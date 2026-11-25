@@ -16,6 +16,7 @@ from src.app.modules.finance.routers import payment_operations, transactions, wa
 from src.app.modules.campaigns.routers import campaigns
 from src.app.modules.tasks.routers import task_assignments, tasks, stats, export
 from src.app.modules.audit.routers import ranking
+from src.app.modules.notifications.routers import notifications
 
 setup_logging(json_logs=False, log_level="INFO")  # SET json_logs=True for Sentry/Loki!
 main_logger = get_logger(__name__)
@@ -111,6 +112,7 @@ app.include_router(task_assignments.router)
 app.include_router(stats.router)
 app.include_router(export.router)
 app.include_router(ranking.router)
+app.include_router(notifications.router)
 
 origins = [
     "http://localhost.tiangolo.com",

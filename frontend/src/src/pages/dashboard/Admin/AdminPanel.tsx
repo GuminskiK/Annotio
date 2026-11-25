@@ -52,6 +52,12 @@ export default function AdminPanel() {
                             Manage Users
                         </Button>
                         <Button 
+                            variant={isActive('notifications') ? 'default' : 'outline'} 
+                            onClick={() => navigate('/admin/notifications')}
+                        >
+                            Notifications
+                        </Button>
+                        <Button 
                             variant={isActive('logs') ? 'default' : 'outline'} 
                             onClick={() => navigate('/admin/logs')}
                         >

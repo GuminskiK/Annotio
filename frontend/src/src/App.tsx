@@ -25,6 +25,8 @@ import TaskWizard from './pages/tasks/TaskWizard.tsx';
 import TaskExecutionPage from './pages/tasks/TaskExecutionPage.tsx';
 import TaskReviewPage from './pages/tasks/TaskReviewPage.tsx';
 import CampaignWizard from './pages/campaigns/CampaignWizard.tsx';
+import NotificationInbox from './pages/notifications/NotificationInbox.tsx';
+import AdminNotifications from './pages/dashboard/Admin/AdminNotifications.tsx';
 const App = () => {
   return (
     <AuthProvider>
@@ -46,6 +48,7 @@ const App = () => {
             <Route path="/tasks/:taskId/execute" element={<TaskExecutionPage />} />
             <Route path="/assignments/:assignmentId/review" element={<TaskReviewPage />} />
             <Route path="/campaigns/new" element={<CampaignWizard />} />
+            <Route path="/notifications" element={<NotificationInbox />} />
 
             <Route path="/admin" element={<AdminPanel />} />
  
@@ -65,6 +68,7 @@ const App = () => {
             <Route path="/admin" element={<AdminPanel />}>
               <Route index element={<Navigate to="manage_users" replace />} />
               <Route path="manage_users" element={<ManageUsers />} />
+              <Route path="notifications" element={<AdminNotifications />} />
             </Route>
 
             <Route path="/user" element={<UserProfile />}>

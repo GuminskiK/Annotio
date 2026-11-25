@@ -18,3 +18,4 @@ python-json-logger
 fastapi-mail
 slowapi
 minio
+aiodocker

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { ListTodo, LogOut, Plus, ShieldAlert, User } from "lucide-react";
+import { Bell, ListTodo, LogOut, Plus, ShieldAlert, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
+import { getUnreadNotificationCount } from "@/api/notifications";
 
 type ViewMode = "worker" | "auditor" | "requester";
 
@@ -10,6 +11,7 @@ export default function AuthenticatedShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { logout, user } = useAuth();
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const businessRoles = user?.roles?.map((role) => role.toLowerCase()) || ["worker"];
   const isAdmin = user?.is_superuser === true;
   const availableModes: ViewMode[] = isAdmin
@@ -29,6 +31,18 @@ export default function AuthenticatedShell() {
       setViewMode(availableModes[0]);
     }
   }, [user?.is_superuser, user?.roles]);
+
+  useEffect(() => {
+    if (!user) return;
+    const refreshUnreadCount = () => {
+      getUnreadNotificationCount()
+        .then(setUnreadNotifications)
+        .catch(() => setUnreadNotifications(0));
+    };
+    refreshUnreadCount();
+    window.addEventListener("notifications:changed", refreshUnreadCount);
+    return () => window.removeEventListener("notifications:changed", refreshUnreadCount);
+  }, [user, location.pathname]);
 
   const changeView = (mode: ViewMode) => {
     setViewMode(mode);
@@ -56,6 +70,21 @@ export default function AuthenticatedShell() {
             {viewMode === "worker" && <Button variant={onTasks ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/tasks")}><ListTodo className="mr-2 h-4 w-4" />Zadania</Button>}
             {viewMode === "requester" && <><Button variant="ghost" size="sm" onClick={() => navigate("/campaigns/new")}><Plus className="mr-2 h-4 w-4" />Kampania</Button><Button variant="ghost" size="sm" onClick={() => navigate("/tasks/new")}><Plus className="mr-2 h-4 w-4" />Task</Button></>}
             {isAdmin && <Button variant="ghost" size="sm" onClick={() => navigate("/admin")}><ShieldAlert className="mr-2 h-4 w-4" />Admin</Button>}
+            <Button
+              variant="ghost"
+              size="icon"
+              title={unreadNotifications > 0 ? `${unreadNotifications} nieprzeczytanych powiadomień` : "Powiadomienia"}
+              aria-label="Powiadomienia"
+              className="relative"
+              onClick={() => navigate("/notifications")}
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-destructive-foreground">
+                  {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                </span>
+              )}
+            </Button>
             <button className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted" onClick={() => navigate("/profile")}>
               <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border bg-muted">{avatarUrl ? <img src={avatarUrl} alt="Avatar" className="h-full w-full object-cover" /> : <User className="h-4 w-4" />}</span>
               <span className="hidden text-sm font-medium sm:inline">{user?.username || "Użytkownik"}</span>

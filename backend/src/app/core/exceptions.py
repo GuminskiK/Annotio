@@ -70,6 +70,9 @@ class RankingNotFoundException(ResourceNotFoundException):
     def __init__(self, resource_name: str = "Ranking"):
         super().__init__(resource_name=resource_name)
 
+class ContainerNotFoundException(ResourceNotFoundException):
+    def __init__(self, resource_name: str = "Container"):
+        super().__init__(resource_name=resource_name)
 ##########################
 
 class AdminForibiddenFromCreatingApiKeyException(ForbiddenException):
@@ -87,6 +90,10 @@ class AdminOrOwnerNeededException(ForbiddenException):
 class CurrentUserNeededException(ForbiddenException):
     def __init__(self, detail: str = "Not authorized to perform this action"):
         super().__init__(detail="Only admin or owner can perform this action")
+
+class ForbiddenFromManagingThisContainerException(ForbiddenException):
+    def __init__(self, detail: str = "Not authorized to perform this action"):
+        super().__init__(detail="Only admin or owner can perform this action")        
 
 #########################
 
@@ -199,6 +206,14 @@ class FailedToSentActivationEmailException(InternalServerErrorException):
 class FailedToSentPasswordResetEmailException(InternalServerErrorException):
     def __init__(self, detail: str = "Internal server error"):
         super().__init__(detail="Failed to sent password reset email")
+
+class FailedToGetContainersStatsException(InternalServerErrorException):
+    def __init__(self, detail: str = "Internal server error"):
+        super().__init__(detail="Failed to get containers stats")
+
+class FailedToExecuteActionOnContainerException(InternalServerErrorException):
+    def __init__(self, detail: str = "Internal server error"):
+        super().__init__(detail="Failed to get containers stats")
 
 #####
 class UsernameTakenException(ConflictException):

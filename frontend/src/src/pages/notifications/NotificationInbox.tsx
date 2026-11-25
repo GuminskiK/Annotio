@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  getMyNotifications,
+  markNotificationRead,
+  type UserNotification,
+} from "@/api/notifications";
+
+export default function NotificationInbox() {
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      setError("");
+      setNotifications(await getMyNotifications());
+    } catch {
+      setError("Nie udało się pobrać powiadomień.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  const handleMarkRead = async (notificationId: string) => {
+    try {
+      const updated = await markNotificationRead(notificationId);
+      setNotifications((current) =>
+        current.map((notification) => notification.id === updated.id ? updated : notification),
+      );
+      window.dispatchEvent(new Event("notifications:changed"));
+    } catch {
+      setError("Nie udało się oznaczyć powiadomienia jako przeczytanego.");
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-4xl space-y-4 p-6">
+      <h1 className="text-2xl font-semibold">Powiadomienia</h1>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {loading ? (
+        <p className="text-muted-foreground">Ładowanie powiadomień...</p>
+      ) : notifications.length === 0 ? (
+        <p className="text-muted-foreground">Nie masz jeszcze powiadomień.</p>
+      ) : (
+        notifications.map((notification) => (
+          <Card key={notification.id} className={notification.read_at ? "opacity-75" : "border-primary"}>
+            <CardHeader className="flex-row items-start justify-between gap-4">
+              <CardTitle className="text-sm font-normal whitespace-pre-wrap">
+                {notification.message}
+              </CardTitle>
+              {!notification.read_at && (
+                <Button size="sm" variant="outline" onClick={() => void handleMarkRead(notification.id)}>
+                  Oznacz jako przeczytane
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="text-xs text-muted-foreground">
+              {new Date(notification.created_at).toLocaleString()}
+              {notification.read_at && " · Przeczytane"}
+            </CardContent>
+          </Card>
+        ))
+      )}
+    </main>
+  );
+}
