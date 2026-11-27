@@ -57,11 +57,17 @@ export default function AdminPanel() {
                         >
                             Notifications
                         </Button>
-                        <Button 
-                            variant={isActive('logs') ? 'default' : 'outline'} 
-                            onClick={() => navigate('/admin/logs')}
+                        <Button
+                            variant={isActive('ranking') ? 'default' : 'outline'}
+                            onClick={() => navigate('/admin/ranking')}
                         >
-                            Logs
+                            Ranking
+                        </Button>
+                        <Button 
+                            variant={isActive('monitoring') ? 'default' : 'outline'}
+                            onClick={() => navigate('/admin/monitoring')}
+                        >
+                            Monitoring
                         </Button>
                     </CardContent>
                 </Card>

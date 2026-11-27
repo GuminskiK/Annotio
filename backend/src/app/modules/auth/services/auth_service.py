@@ -48,6 +48,10 @@ async def login(
         logger.warning("invalid_credentials_attempt", username=username)
         raise InvalidCredentialsException()
 
+    if user.is_blocked:
+        logger.warning("blocked_user_login_attempt", user_id=str(user.id))
+        raise InvalidCredentialsException(detail="Account is blocked")
+
     if not user.is_activated:
         logger.warning("inactive_user_login_attempt", username=username)
         raise InvalidCredentialsException(detail="Please activate your account")
@@ -105,6 +109,10 @@ async def login_mfa(
     if not user:
         logger.warning("user_not_found", user_id = user_id)
         raise UserNotFoundException()
+
+    if user.is_blocked:
+        logger.warning("blocked_user_mfa_login_attempt", user_id=str(user.id))
+        raise InvalidCredentialsException(detail="Account is blocked")
 
     if not mfa_code:
         logger.info("2fa_code_missing", username=user.username)

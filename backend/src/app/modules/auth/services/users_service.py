@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from uuid import UUID
 
@@ -18,13 +19,28 @@ from src.app.core.exceptions import (
     WrongTokenTypeException,
 )
 from src.app.core.logger import get_logger
+from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
+from src.app.modules.audit.models.QualityMetric import QualityMetric
+from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Tokens import TokenTypes
-from src.app.modules.auth.models.Users import User, UserAccessUpdate, UserCreate, UserUpdate
+from src.app.modules.auth.models.Users import (
+    User,
+    UserAccessUpdate,
+    UserCreate,
+    UserUpdate,
+)
+from src.app.modules.auth.services.email_service import (
+    send_activation_email,
+    send_password_reset_email,
+)
+from src.app.modules.auth.services.session_service import (
+    deleteSession,
+    getSessionsByUserId,
+    updateSession,
+)
 from src.app.modules.auth.utils.auth_utils import get_password_hash
-from src.app.modules.finance.models.Wallet import Wallet
-from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.auth.utils.jwt import create_token, decode_token
 from src.app.modules.auth.utils.users_utils import (
     get_blind_index,
@@ -32,10 +48,7 @@ from src.app.modules.auth.utils.users_utils import (
     get_user_by_id,
     get_user_by_username,
 )
-
-from src.app.modules.auth.services.email_service import send_activation_email, send_password_reset_email
-from src.app.modules.auth.services.session_service import deleteSession, getSessionsByUserId, updateSession
-from src.app.core.storage import object_storage
+from src.app.modules.finance.models.Wallet import Wallet
 
 logger = get_logger(__name__)
 
@@ -358,7 +371,43 @@ async def change_password(session: db_session, password_change_token: str, plain
 
     return user
 
-async def block_user(session: db_session, user_id: UUID):
+async def _sync_blocked_user_access(
+    session: AsyncSession,
+    redis_client: redis.Redis,
+    user: User,
+    blocked: bool,
+) -> None:
+    if blocked:
+        for session_id in await getSessionsByUserId(redis_client, user.id):
+            await deleteSession(redis_client, session_id)
+
+    result = await session.exec(select(APIKey).where(APIKey.user_id == user.id))
+    for api_key in result.all():
+        cache_key = f"apikey:{api_key.hashed_key}"
+        if blocked:
+            await redis_client.delete(cache_key)
+        else:
+            await redis_client.set(
+                cache_key,
+                json.dumps(
+                    {
+                        "id": str(user.id),
+                        "username": user.username,
+                        "roles": [getattr(role, "value", role) for role in user.roles],
+                        "is_superuser": user.is_superuser,
+                        "session_id": str(api_key.id),
+                        "is_totp_enabled": user.is_totp_enabled,
+                        "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
+                    }
+                ),
+            )
+
+
+async def block_user(
+    session: AsyncSession,
+    user_id: UUID,
+    redis_client: redis.Redis | None = None,
+):
     user = await get_user_by_id(session, user_id)
     if not user:
         logger.warning("user_block_failed_not_found", user_id=user_id)
@@ -367,7 +416,6 @@ async def block_user(session: db_session, user_id: UUID):
     user.is_blocked = True
     session.add(user)
 
-    from src.app.modules.audit.models.QualityMetric import QualityMetric
     result = await session.exec(select(QualityMetric).where(QualityMetric.user_id == user_id))
     metric = result.one_or_none()
     if metric is not None:
@@ -377,6 +425,44 @@ async def block_user(session: db_session, user_id: UUID):
     await session.commit()
     await session.refresh(user)
 
+    if redis_client is not None:
+        await _sync_blocked_user_access(session, redis_client, user, blocked=True)
+
     logger.info("user_blocked_succesfully", user_id=user.id)
 
     return {"message": "User blocked successfully", "is_blocked": True}
+
+
+async def set_user_blocked(
+    session: AsyncSession,
+    redis_client: redis.Redis,
+    user_id: UUID,
+    is_blocked: bool,
+) -> User:
+    if is_blocked:
+        await block_user(session, user_id, redis_client)
+    else:
+        user = await get_user_by_id(session, user_id)
+        if not user:
+            logger.warning("user_unblock_failed_not_found", user_id=user_id)
+            raise UserNotFoundException()
+
+        user.is_blocked = False
+        metric_result = await session.exec(
+            select(QualityMetric).where(QualityMetric.user_id == user_id)
+        )
+        metric = metric_result.one_or_none()
+        if metric is not None:
+            metric.blocked = False
+            session.add(metric)
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        await _sync_blocked_user_access(session, redis_client, user, blocked=False)
+        logger.info("user_unblocked_successfully", user_id=str(user_id))
+        return user
+
+    user = await get_user_by_id(session, user_id)
+    if not user:
+        raise UserNotFoundException()
+    return user

@@ -21,7 +21,8 @@ async def post_apikey(user: CurrentUser, session: db_session, redis: redis_clien
 @router.delete("/{key_id}")
 async def delete_api_key(key_id: UUID, user: CurrentUser, session: db_session, redis: redis_client):
 
-    return await revoke_user_api_key(session, user.user_id, key_id, redis)
+    owner_id = None if user.is_superuser else user.user_id
+    return await revoke_user_api_key(session, owner_id, key_id, redis)
 
 
 @router.get("/me")

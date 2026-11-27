@@ -31,11 +31,18 @@ async def test_flow(
     assert campaign_response.status_code == 201
     campaign_id = campaign_response.json()["id"]
 
+    my_campaigns_response = requester_client.get("/campaigns/mine")
+    assert my_campaigns_response.status_code == 200
+    assert [campaign["id"] for campaign in my_campaigns_response.json()] == [campaign_id]
+
     task_response = requester_client.post(
         "/tasks",
         json=task_payload(campaign_id, reward="2.50", required_assignments=1)
     )
     assert task_response.status_code == 201
+    my_tasks_response = requester_client.get("/tasks/mine")
+    assert my_tasks_response.status_code == 200
+    assert [owned_task["id"] for owned_task in my_tasks_response.json()] == [task_response.json()["id"]]
 
     activate_response = requester_client.patch(f"/campaigns/{campaign_id}/activate")
     assert activate_response.status_code == 200

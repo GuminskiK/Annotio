@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   getMyNotifications,
   markNotificationRead,
@@ -40,7 +40,7 @@ export default function NotificationInbox() {
   };
 
   return (
-    <main className="mx-auto max-w-4xl space-y-4 p-6">
+    <main className="mx-auto w-full max-w-7xl space-y-4 p-6">
       <h1 className="text-2xl font-semibold">Powiadomienia</h1>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {loading ? (
@@ -49,21 +49,25 @@ export default function NotificationInbox() {
         <p className="text-muted-foreground">Nie masz jeszcze powiadomień.</p>
       ) : (
         notifications.map((notification) => (
-          <Card key={notification.id} className={notification.read_at ? "opacity-75" : "border-primary"}>
-            <CardHeader className="flex-row items-start justify-between gap-4">
-              <CardTitle className="text-sm font-normal whitespace-pre-wrap">
+          <Card key={notification.id} className={`flex-row items-stretch justify-between ${notification.read_at ? "opacity-75" : "border-primary"}`}>
+            <CardContent className="min-w-0 flex-1 space-y-3 p-4 text-left">
+              <p className="w-full whitespace-pre-wrap break-words text-left text-sm">
                 {notification.message}
-              </CardTitle>
+              </p>
+              <p className="text-xs text-muted-foreground pt-2">
+                {new Date(notification.created_at).toLocaleString()}
+              </p>
+            </CardContent>
+            <CardHeader className="flex shrink-0 items-center justify-end p-4">
               {!notification.read_at && (
                 <Button size="sm" variant="outline" onClick={() => void handleMarkRead(notification.id)}>
                   Oznacz jako przeczytane
                 </Button>
               )}
+              {notification.read_at && (
+                <span className="text-xs text-muted-foreground">Przeczytane</span>
+              )}
             </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              {new Date(notification.created_at).toLocaleString()}
-              {notification.read_at && " · Przeczytane"}
-            </CardContent>
           </Card>
         ))
       )}

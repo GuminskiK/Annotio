@@ -1,11 +1,10 @@
-from uuid import UUID
-
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, File, Query, UploadFile
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
+from src.app.modules.tasks.models.ResourceFile import ResourceFileRead
 from src.app.modules.tasks.models.Tasks import (
     TaskAnswerType,
     TaskContentType,
@@ -14,7 +13,6 @@ from src.app.modules.tasks.models.Tasks import (
     TaskRead,
     TaskUpdate,
 )
-from src.app.modules.tasks.models.ResourceFile import ResourceFileRead
 from src.app.modules.tasks.services.task_crud import (
     create_task,
     delete_task,
@@ -67,6 +65,10 @@ async def get_tasks(
 @router.get("/users/{user_id}", response_model=list[TaskRead])
 async def get_tasks_by_user_id(session: db_session, user_id: UUID):
     return await fetch_user_tasks(session, user_id)
+
+@router.get("/mine", response_model=list[TaskRead])
+async def get_my_tasks(session: db_session, user: CurrentUser):
+    return await fetch_user_tasks(session, user.user_id)
 
 
 @router.post("/{task_id}/files", response_model=list[ResourceFileRead])

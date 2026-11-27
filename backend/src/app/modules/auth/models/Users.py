@@ -8,13 +8,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
-    from app.modules.finance.models.Wallet import Wallet
     from app.modules.audit.models.QualityMetric import QualityMetric
+    from app.modules.finance.models.Wallet import Wallet
 
-    from .APIKeys import APIKey
-    from .BackupCodes import BackupCode
     from ...campaigns.models.Campaigns import Campaign
     from ...tasks.models.TaskAssignments import TaskAssignment
+    from .APIKeys import APIKey
+    from .BackupCodes import BackupCode
 
 USERNAME_PATTERN = r"^[a-zA-Z0-9_\-]+$"
 
@@ -79,6 +79,7 @@ class UserRead(UserBase):
     roles: list[Role]
     is_superuser: bool
     is_activated: bool
+    is_blocked: bool
     is_totp_enabled: bool
 
 class UserUpdate(SQLModel):

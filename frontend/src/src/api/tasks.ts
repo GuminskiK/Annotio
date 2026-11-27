@@ -78,6 +78,33 @@ export async function listTasks(filters: TaskFilters): Promise<TaskPage> {
   return response.data;
 }
 
+export async function getMyTasks(): Promise<Task[]> {
+  const response = await api.get<Task[]>("/api/tasks/mine");
+  return response.data;
+}
+
+export async function getTask(taskId: string): Promise<Task> {
+  const response = await api.get<Task>(`/api/tasks/${taskId}`);
+  return response.data;
+}
+
+export type TaskStats = {
+  task_id: string;
+  campaign_id: string;
+  required_assignments: number;
+  accepted_assignments: number;
+  submitted_assignments: number;
+  reserved_assignments: number;
+  rejected_assignments: number;
+  expired_assignments: number;
+  progress_percentage: number;
+};
+
+export async function getTaskStats(taskId: string): Promise<TaskStats> {
+  const response = await api.get<TaskStats>(`/api/stats/task/${taskId}`);
+  return response.data;
+}
+
 export async function createTask(payload: Omit<Task, "id" | "owner_id">): Promise<Task> {
   const response = await api.post("/api/tasks", payload);
   return response.data;

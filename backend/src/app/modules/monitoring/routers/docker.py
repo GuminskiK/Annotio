@@ -1,5 +1,4 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter
 from src.app.deps.users import AdminUser
 from src.app.modules.monitoring.services.docker_manager import docker_manager
 
@@ -8,7 +7,7 @@ router = APIRouter(prefix="/containers", tags=["Container Management"])
 
 @router.get("/")
 async def get_containers_list(user: AdminUser):
-    return await docker_manager.list_homeos_containers()
+    return await docker_manager.list_project_containers()
 
 @router.get("/{container_name}/logs")
 async def get_logs(container_name: str, user: AdminUser, tail: int = 50):

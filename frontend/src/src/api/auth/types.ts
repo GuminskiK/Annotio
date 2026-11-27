@@ -22,7 +22,7 @@ export interface UserReadData {
     username: string;
     avatar_url?: string;
     is_superuser: boolean;
-    is_banned: boolean;
+    is_blocked: boolean;
     is_totp_enabled: boolean;
 }
 

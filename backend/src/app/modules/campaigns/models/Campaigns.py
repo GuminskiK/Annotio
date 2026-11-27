@@ -39,6 +39,7 @@ class CampaignCreate(CampaignBase):
 class CampaignRead(CampaignBase):
     id: uuid.UUID
     status: CampaignStatus
+    locked_budget: Decimal
 
 class CampaignUpdate(SQLModel):
     title: str | None = None

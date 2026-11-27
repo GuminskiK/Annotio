@@ -3,21 +3,20 @@ from datetime import datetime, timedelta, timezone
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
-
 from src.app.core.config import settings
+from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_deps
 from src.app.modules.audit.services.quality_metric_service import (
     block_users_if_rejection_rate_too_high,
     update_quality_metric_for_assignment,
 )
 from src.app.modules.campaigns.models.Campaigns import AcceptanceStrategy, Campaign
+from src.app.modules.finance.services.transaction_service import pay_the_worker
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task
-from src.app.modules.finance.services.transaction_service import pay_the_worker
-from src.app.core.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -118,7 +117,7 @@ async def run_quality_worker_once() -> None:
         await expire_reserved_assignments(session, now)
         await finalize_rejected_assignments(session, now)
         await auto_accept_submissions(session, now)
-        await block_users_if_rejection_rate_too_high(session)
+        await block_users_if_rejection_rate_too_high(session, db_deps.get_redis())
 
 
 async def quality_worker() -> None:

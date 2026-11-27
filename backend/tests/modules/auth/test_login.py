@@ -2,9 +2,11 @@
 import json
 
 import pytest
-
 from src.app.core.config import settings
-from tests.conf_and_utils.variables_and_payloads import TEST_USER_USERNAME, TEST_USER_PASSWORD
+from tests.conf_and_utils.variables_and_payloads import (
+    TEST_USER_PASSWORD,
+    TEST_USER_USERNAME,
+)
 
 
 @pytest.mark.asyncio
@@ -58,6 +60,20 @@ async def test_login_bad_password(client, user, fake_redis):
         "/auth/login",
         data={"username": TEST_USER_USERNAME, "password": "wrong"},
     )
+    assert response.status_code == 401
+    assert not fake_redis.data
+
+@pytest.mark.asyncio
+async def test_blocked_user_cannot_log_in(client, user, db_session, fake_redis):
+    user.is_blocked = True
+    db_session.add(user)
+    await db_session.commit()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": TEST_USER_USERNAME, "password": TEST_USER_PASSWORD},
+    )
+
     assert response.status_code == 401
     assert not fake_redis.data
 

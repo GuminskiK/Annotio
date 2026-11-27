@@ -5,7 +5,9 @@ services:
       dockerfile: Dockerfile.yaml
     env_file:
       - .env
-    command: uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    command: sh -c "alembic upgrade head && uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --reload"
     depends_on:
       db:
         condition: service_healthy
@@ -13,6 +15,8 @@ services:
         condition: service_healthy
       localstack:
         condition: service_healthy
+      docker-proxy:
+        condition: service_started
     restart: unless-stopped
     networks:
       - app-network
@@ -27,7 +31,22 @@ services:
         - action: rebuild
           path: ./backend/src/requirements.txt
         - action: rebuild
+          path: ./backend/alembic.ini
+        - action: rebuild
           path: ./backend/src/requirements_dev.txt
+
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    environment:
+      CONTAINERS: "1"
+      PING: "1"
+      VERSION: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    networks:
+      - app-network
 
   db:
     image: postgres:15-alpine

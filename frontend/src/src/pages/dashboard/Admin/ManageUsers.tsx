@@ -22,8 +22,8 @@ import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/custom/PasswordInput"
 import type { UserReadData, UserCreateData } from "@/api/auth/types" // Dodano UserCreateData
 import { useEffect, useState, useRef } from "react"
-import { getAllUsers, createUser } from "@/api/auth/users"
-import { useNavigate } from "react-router"
+import { getAllUsers, createUser, setUserBlocked } from "@/api/auth/users"
+import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
 export default function ManageUsers() {
@@ -74,6 +74,18 @@ export default function ManageUsers() {
       toast.error("Nie udało się pobrać listy użytkowników.");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleBlockToggle = async (user: UserReadData) => {
+    try {
+      const updated = await setUserBlocked(user.id, !user.is_blocked);
+      setUsers((current) =>
+        current.map((item) => item.id === updated.id ? { ...item, is_blocked: updated.is_blocked } : item),
+      );
+      toast.success(updated.is_blocked ? "Użytkownik został zablokowany." : "Użytkownik został odblokowany.");
+    } catch {
+      toast.error("Nie udało się zmienić statusu blokady użytkownika.");
     }
   };
 
@@ -168,7 +180,7 @@ export default function ManageUsers() {
                 <TableHead className="w-[150px]">ID</TableHead>
                 <TableHead>Username</TableHead>
                 <TableHead>Is Superuser</TableHead>
-                <TableHead>Is Banned</TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead>Is TOTP Enabled</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -201,16 +213,25 @@ export default function ManageUsers() {
                     <TableCell className="font-medium">{user.id}</TableCell>
                     <TableCell className="font-medium">{user.username}</TableCell>
                     <TableCell className="font-medium">{user.is_superuser ? 'Admin' : 'User'}</TableCell>
-                    <TableCell className="font-medium">{user.is_banned ? 'Banned' : 'Active'}</TableCell>
+                    <TableCell className="font-medium">{user.is_blocked ? 'Zablokowany' : 'Aktywny'}</TableCell>
                     <TableCell className="font-medium">{user.is_totp_enabled ? 'Enabled' : 'Disabled'}</TableCell>
                     <TableCell className="text-right">
-                      <Button 
+                      <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        variant={user.is_blocked ? "default" : "destructive"}
+                        size="sm"
+                        onClick={() => void handleBlockToggle(user)}
+                      >
+                        {user.is_blocked ? "Odblokuj" : "Zablokuj"}
+                      </Button>
+                      <Button
                         variant="outline"
                         size="sm"
                         onClick={() => navigate(`/user/settings/${user.id}`)}
                       >
-                        See more
+                        Szczegóły
                       </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))

@@ -1,113 +1,131 @@
-import aiodocker
-from typing import List, Dict, Any
+import os
+from typing import Any
 
-from src.app.core.logger import get_logger
+import aiodocker
 from src.app.core.exceptions import (
-    ContainerNotFoundException, FailedToExecuteActionOnContainerException, FailedToGetContainersStatsException, ForbiddenFromManagingThisContainerException
+    ContainerNotFoundException,
+    FailedToExecuteActionOnContainerException,
+    FailedToGetContainersStatsException,
+    ForbiddenFromManagingThisContainerException,
 )
+from src.app.core.logger import get_logger
 
 logger = get_logger(__name__)
-valid_actions = ["start", "stop", "restart"]
+
 
 class DockerManager:
-    def __init__(self):
-        self.allowed_prefix = "homeos-"
+    def __init__(self) -> None:
+        self.allowed_project = os.getenv("COMPOSE_PROJECT_NAME", "annotio").lower()
 
-    async def list_homeos_containers(self) -> List[Dict[str, Any]]:
+    def _is_project_container(self, container_data: dict[str, Any]) -> bool:
+        labels = container_data.get("Labels") or container_data.get("Config", {}).get("Labels") or {}
+        return labels.get("com.docker.compose.project") == self.allowed_project
+
+    async def list_project_containers(self) -> list[dict[str, Any]]:
         async with aiodocker.Docker() as docker:
             containers = await docker.containers.list(all=True)
-            
             result = []
             for container in containers:
-                name = container._container["Names"][0].lstrip("/")
-                
-                if name.startswith(self.allowed_prefix):
-                    state = container._container["State"]
-                    result.append({
+                if not self._is_project_container(container._container):
+                    continue
+                result.append(
+                    {
                         "id": container._id,
-                        "name": name,
-                        "state": state,
+                        "name": container._container["Names"][0].lstrip("/"),
+                        "state": container._container["State"],
                         "status": container._container["Status"],
-                        "image": container._container["Image"]
-                    })
-            logger.info(f"Znaleziono {len(result)} kontenerów z prefiksem '{self.allowed_prefix}'")
+                        "image": container._container["Image"],
+                    }
+                )
+            logger.info(
+                "container_list_fetched",
+                container_count=len(result),
+                compose_project=self.allowed_project,
+            )
             return result
 
-    async def get_container_logs(self, container_name: str, tail: int = 100) -> List[str]:
-        if not container_name.startswith(self.allowed_prefix):
-            logger.warning(f"Nieautoryzowana próba pobrania logów kontenera: {container_name}")
-            raise ForbiddenFromManagingThisContainerException()
-
+    async def get_container_logs(self, container_name: str, tail: int = 100) -> list[str]:
         async with aiodocker.Docker() as docker:
             try:
                 container = await docker.containers.get(container_name)
+                if not self._is_project_container(container._container):
+                    logger.warning("container_logs_rejected_outside_project", container_name=container_name)
+                    raise ForbiddenFromManagingThisContainerException()
                 logs = await container.log(stdout=True, stderr=True, tail=tail)
-                logger.info(f"Pobrano {len(logs)} logów dla kontenera '{container_name}'.")
+                logger.info(
+                    "container_logs_fetched",
+                    container_name=container_name,
+                    line_count=len(logs),
+                )
                 return logs
-            except aiodocker.exceptions.DockerError as e:
+            except aiodocker.exceptions.DockerError as error:
+                if error.status == 404:
+                    logger.warning("container_logs_not_found", container_name=container_name)
+                    raise ContainerNotFoundException(resource_name=container_name) from error
+                logger.exception(
+                    "container_logs_fetch_failed",
+                    container_name=container_name,
+                    error=str(error),
+                )
+                raise FailedToExecuteActionOnContainerException() from error
 
-                if e.status == 404:
-                    logger.error(f"Kontener '{container_name}' nie istnieje.")
-                    raise ContainerNotFoundException(resource_name=container_name)
-                else:
-                    logger.error(f"Błąd podczas pobierania logów dla kontenera '{container_name}': {e}")
-                    raise FailedToExecuteActionOnContainerException()
-
-    async def get_container_stats(self, container_name: str) -> dict:
-        if not container_name.startswith(self.allowed_prefix):
-            logger.warning(f"Nieautoryzowana próba pobrania statystyk kontenera: {container_name}")
-            raise ForbiddenFromManagingThisContainerException()
-
+    async def get_container_stats(self, container_name: str) -> dict[str, float]:
         async with aiodocker.Docker() as docker:
             try:
                 container = await docker.containers.get(container_name)
-                
-                # stream=False sprawia, że pobieramy jedną, aktualną "klatkę" danych (snapshot)
+                if not self._is_project_container(container._container):
+                    logger.warning("container_stats_rejected_outside_project", container_name=container_name)
+                    raise ForbiddenFromManagingThisContainerException()
+
                 stats = await container.stats(stream=False)
-                
-                # aiodocker zwraca czasem listę jednoelementową, rozpakowujemy ją
                 stats_data = stats[0] if isinstance(stats, list) else stats
 
-                # === Obliczanie Pamięci RAM ===
                 mem_usage = stats_data.get("memory_stats", {}).get("usage", 0)
                 mem_limit = stats_data.get("memory_stats", {}).get("limit", 0)
-                
                 mem_usage_mb = round(mem_usage / (1024 * 1024), 2)
                 mem_limit_mb = round(mem_limit / (1024 * 1024), 2)
                 mem_percent = round((mem_usage / mem_limit) * 100, 2) if mem_limit > 0 else 0.0
 
-                # === Obliczanie Użycia CPU ===
-                # Docker wylicza % CPU na podstawie różnicy między obecnym a poprzednim pomiarem
-                cpu_delta = stats_data.get("cpu_stats", {}).get("cpu_usage", {}).get("total_usage", 0) - \
-                            stats_data.get("precpu_stats", {}).get("cpu_usage", {}).get("total_usage", 0)
-                
-                system_delta = stats_data.get("cpu_stats", {}).get("system_cpu_usage", 0) - \
-                               stats_data.get("precpu_stats", {}).get("system_cpu_usage", 0)
-                
+                cpu_stats = stats_data.get("cpu_stats", {})
+                precpu_stats = stats_data.get("precpu_stats", {})
+                cpu_delta = (
+                    cpu_stats.get("cpu_usage", {}).get("total_usage", 0)
+                    - precpu_stats.get("cpu_usage", {}).get("total_usage", 0)
+                )
+                system_delta = (
+                    cpu_stats.get("system_cpu_usage", 0)
+                    - precpu_stats.get("system_cpu_usage", 0)
+                )
                 cpu_percent = 0.0
                 if system_delta > 0 and cpu_delta > 0:
-                    percpu_usage = stats_data.get("cpu_stats", {}).get("cpu_usage", {}).get("percpu_usage", [])
-                    # Ilość rdzeni przydzielona do kontenera
+                    percpu_usage = cpu_stats.get("cpu_usage", {}).get("percpu_usage", [])
                     online_cpus = len(percpu_usage) if percpu_usage else 1
                     cpu_percent = round((cpu_delta / system_delta) * online_cpus * 100.0, 2)
 
-                logger.info(f"Pobrano statystyki dla kontenera '{container_name}': "
-                            f"CPU: {cpu_percent}%, RAM: {mem_usage_mb}/{mem_limit_mb} MB ({mem_percent}%)")
-
+                logger.info(
+                    "container_stats_fetched",
+                    container_name=container_name,
+                    cpu_percent=cpu_percent,
+                    memory_usage_mb=mem_usage_mb,
+                    memory_limit_mb=mem_limit_mb,
+                    memory_percent=mem_percent,
+                )
                 return {
                     "memory_usage_mb": mem_usage_mb,
                     "memory_limit_mb": mem_limit_mb,
                     "memory_percent": mem_percent,
-                    "cpu_percent": cpu_percent
+                    "cpu_percent": cpu_percent,
                 }
+            except aiodocker.exceptions.DockerError as error:
+                if error.status == 404:
+                    logger.warning("container_stats_not_found", container_name=container_name)
+                    raise ContainerNotFoundException(resource_name=container_name) from error
+                logger.exception(
+                    "container_stats_fetch_failed",
+                    container_name=container_name,
+                    error=str(error),
+                )
+                raise FailedToGetContainersStatsException() from error
 
-            except aiodocker.exceptions.DockerError as e:
-
-                if e.status == 404:
-                    logger.error(f"Kontener '{container_name}' nie istnieje.")
-                    raise ContainerNotFoundException(resource_name=container_name)
-                else:
-                    logger.error(f"Błąd podczas pobierania statystyk dla kontenera '{container_name}': {e}")
-                    raise FailedToGetContainersStatsException()
 
 docker_manager = DockerManager()

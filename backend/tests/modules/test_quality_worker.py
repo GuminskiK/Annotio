@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 from sqlmodel import select
-
 from src.app.core.exceptions import TaskNotFoundException
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.audit.models.QualityMetric import QualityMetric
@@ -280,3 +279,34 @@ async def test_quality_metric_blocks_after_minimum_and_threshold(
     assert metric.rejection_rate == 0.5
     assert metric.blocked is True
     assert user.is_blocked is True
+
+
+@pytest.mark.asyncio
+async def test_admin_ranking_includes_user_search_fields(
+    client,
+    user,
+    override_admin,
+    db_session,
+):
+    metric = QualityMetric(
+        user_id=user.id,
+        rejection_rate=0.2,
+        rejected_tasks=2,
+        total_tasks=10,
+    )
+    db_session.add(metric)
+    await db_session.commit()
+
+    response = client.get("/ranking")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "user_id": str(user.id),
+            "username": user.username,
+            "rejection_rate": 0.2,
+            "rejected_tasks": 2,
+            "total_tasks": 10,
+            "blocked": False,
+        }
+    ]

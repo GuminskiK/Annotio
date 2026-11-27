@@ -47,6 +47,11 @@ export const updateUserAdmin = async (userData: UserUpdateData, userId: string):
     return response.data;
 };
 
+export const setUserBlocked = async (userId: string, isBlocked: boolean): Promise<UserReadData> => {
+    const response = await api.patch(`/api/users/${userId}/blocked`, { is_blocked: isBlocked });
+    return response.data;
+};
+
 export const uploadAvatarFile = async (file: File): Promise<any> => {
     const formData = new FormData();
     formData.append('file', file);

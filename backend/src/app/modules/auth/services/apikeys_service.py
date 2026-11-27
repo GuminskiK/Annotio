@@ -54,22 +54,29 @@ async def generate_api_key_for_user(
 
 
 
-async def revoke_user_api_key(session: AsyncSession, user_id: UUID, key_id: UUID, redis: redis.Redis) -> dict[str, str]:
-    result = await session.exec(
-        select(APIKey).where(APIKey.user_id == user_id, APIKey.id == key_id)
-    )
+async def revoke_user_api_key(
+    session: AsyncSession,
+    user_id: UUID | None,
+    key_id: UUID,
+    redis: redis.Redis,
+) -> dict[str, str]:
+    statement = select(APIKey).where(APIKey.id == key_id)
+    if user_id is not None:
+        statement = statement.where(APIKey.user_id == user_id)
+    result = await session.exec(statement)
     apikey = result.one_or_none()
     if not apikey:
         logger.warning(
-            "api_key_revoke_failed_not_found", user_id=user_id, key_id=key_id
+            "api_key_revoke_failed_not_found", user_id=str(user_id) if user_id else None, key_id=str(key_id)
         )
         raise ApiKeyNotFoundException()
+    owner_id = apikey.user_id
     await session.delete(apikey)
     await session.commit()
 
     await redis.delete(f"apikey:{apikey.hashed_key}")
 
-    logger.info("api_key_deleted_from_db", user_id=user_id, key_id=key_id)
+    logger.info("api_key_deleted_from_db", user_id=str(owner_id), key_id=str(key_id))
     return {"message": "api key revoked"}
 
 

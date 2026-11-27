@@ -1,14 +1,18 @@
-from src.app.core.config import settings
-from sqlmodel.ext.asyncio.session import AsyncSession
-from src.app.modules.audit.models.QualityMetric import QualityMetric
-from sqlmodel import select
-from src.app.modules.auth.services.users_service import block_user
-from src.app.modules.auth.models.Users import User
-from src.app.modules.tasks.models.TaskAssignments import TaskAssignmentStatus
-from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
-from uuid import UUID
 from datetime import datetime, timezone
+from uuid import UUID
+
+import redis.asyncio as redis
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+from src.app.core.config import settings
 from src.app.core.logger import get_logger
+from src.app.modules.audit.models.QualityMetric import QualityMetric
+from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.services.users_service import block_user
+from src.app.modules.tasks.models.TaskAssignments import (
+    TaskAssignment,
+    TaskAssignmentStatus,
+)
 
 logger = get_logger(__name__)
 
@@ -48,19 +52,6 @@ async def update_quality_metric(
         and metric.rejection_rate >= settings.MAX_REJECTION_RATE
     )
 
-    if metric.blocked:
-        user = await session.get(User, user_id)
-        if user is not None:
-            user.is_blocked = True
-            session.add(user)
-            logger.warning(
-                "user_blocked_quality_threshold",
-                user_id=str(user_id),
-                rejection_rate=metric.rejection_rate,
-                rejected_tasks=metric.rejected_tasks,
-                total_tasks=metric.total_tasks,
-            )
-
     session.add(metric)
     return metric
 
@@ -78,17 +69,21 @@ async def update_quality_metric_for_assignment(
     session.add(assignment)
     return metric
 
-async def block_users_if_rejection_rate_too_high(session: AsyncSession):
+async def block_users_if_rejection_rate_too_high(
+    session: AsyncSession,
+    redis_client: redis.Redis | None = None,
+):
 
     result = await session.exec(
         select(QualityMetric)
+        .join(User, User.id == QualityMetric.user_id)
         .where(
             QualityMetric.rejection_rate >= settings.MAX_REJECTION_RATE,
             QualityMetric.total_tasks >= settings.MIN_RANKING_TASK_NUMBER,
-            QualityMetric.blocked == False,
+            User.is_blocked.is_(False),
         )
     )
     users_to_block = result.all()
 
     for user in users_to_block:
-        await block_user(session, user.user_id)
+        await block_user(session, user.user_id, redis_client)

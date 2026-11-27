@@ -2,13 +2,15 @@
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, File, Response, UploadFile
+from fastapi.responses import Response as FileResponse
+from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session, redis_client
 from src.app.deps.users import AdminUser, CurrentUser
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Users import (
     NewPasswordModel,
-    UserCreate,
     UserAccessUpdate,
+    UserCreate,
     UserRead,
     UserUpdate,
 )
@@ -21,12 +23,11 @@ from src.app.modules.auth.services.users_service import (
     fetch_user_by_id,
     remove_user,
     send_change_password_mail,
+    set_user_blocked,
     update_user,
     update_user_access,
     upload_avatar,
 )
-from src.app.core.storage import object_storage
-from fastapi.responses import Response as FileResponse
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -93,6 +94,16 @@ async def patch_user_admin(
 ):
 
     return await update_user(redis, session, user, user_id)
+
+@router.patch("/{user_id}/blocked", response_model=UserRead)
+async def patch_user_blocked(
+    redis: redis_client,
+    session: db_session,
+    user_id: UUID,
+    admin: AdminUser,
+    is_blocked: bool = Body(..., embed=True),
+):
+    return await set_user_blocked(session, redis, user_id, is_blocked)
 
 
 @router.patch("/{user_id}/roles", response_model=UserRead)
