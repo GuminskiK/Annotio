@@ -48,6 +48,33 @@ async def test_regular_user_cannot_grant_superuser_status(authenticated_client, 
 
 
 @pytest.mark.asyncio
+async def test_user_can_add_auditor_and_requester_roles_to_self(authenticated_client):
+    auditor_response = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "auditor"},
+    )
+    assert auditor_response.status_code == 200
+    assert "auditor" in auditor_response.json()["roles"]
+
+    requester_response = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "client"},
+    )
+    assert requester_response.status_code == 200
+    assert "client" in requester_response.json()["roles"]
+
+
+@pytest.mark.asyncio
+async def test_user_cannot_self_assign_worker_role(authenticated_client):
+    response = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "worker"},
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_admin_can_block_user_and_revoke_sessions_and_api_key(
     client,
     user,

@@ -4,7 +4,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/custom/PasswordInput"
-import { updateUser } from "@/api/auth/users"
+import { addMyRole, updateUser, type BusinessRole } from "@/api/auth/users"
 import { enable2FA, disable2FA, setup2FA } from "@/api/auth/totp" // Zakładamy osobny moduł API
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -22,7 +22,7 @@ import { Check, Copy } from "lucide-react"
 import { PasswordRequirements, passwordRequirements } from "@/components/custom/PasswordRequirements"
 export default function ProfileSettings() {
   const formRef = useRef<HTMLFormElement>(null)
-  const { user } = useAuth();
+  const { user, updateUser: updateAuthUser } = useAuth();
   const is_totp_enabled = user?.is_totp_enabled || false;
 
   // Stany formularza profilu
@@ -40,6 +40,7 @@ export default function ProfileSettings() {
   const [isSubmitting2FA, setIsSubmitting2FA] = useState(false)
   const [backupCodes, setBackupCodes] = useState<string[]>([])
   const [codesCopied, setCodesCopied] = useState(false)
+  const [roleUpdating, setRoleUpdating] = useState<BusinessRole | null>(null)
 
   const closeTwoFactorModal = () => {
     setIsModalOpen(false)
@@ -172,8 +173,49 @@ export default function ProfileSettings() {
     setPassword("")
   }
 
+  const handleAddBusinessRole = async (role: Exclude<BusinessRole, "worker">) => {
+    if (!user || user.roles?.includes(role)) return
+    setRoleUpdating(role)
+    try {
+      const updated = await addMyRole(role)
+      updateAuthUser({ ...user, roles: updated.roles })
+      toast.success(role === "auditor" ? "Dodano rolę audytora." : "Dodano rolę zleceniodawcy.")
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Nie udało się dodać roli.")
+    } finally {
+      setRoleUpdating(null)
+    }
+  }
+
   return (
     <div className="flex flex-col m-10 gap-10">
+      <Card className="space-y-4 p-5">
+        <div>
+          <h2 className="text-lg font-semibold">Role konta</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Możesz dodać rolę audytora lub zleceniodawcy. Role są dodatkowe i nie usuwają roli worker.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {([
+            ["auditor", "Dodaj rolę auditor"],
+            ["client", "Dodaj rolę requester"],
+          ] as const).map(([role, label]) => {
+            const hasRole = user?.roles?.includes(role) ?? false
+            return (
+              <Button
+                key={role}
+                type="button"
+                variant={hasRole ? "outline" : "default"}
+                disabled={hasRole || roleUpdating !== null}
+                onClick={() => void handleAddBusinessRole(role)}
+              >
+                {roleUpdating === role ? "Dodawanie..." : hasRole ? `${label} — dodano` : label}
+              </Button>
+            )
+          })}
+        </div>
+      </Card>
       <form ref={formRef} onSubmit={handleProfileUpdate} onReset={handleReset}>
         <FieldGroup className="space-y-2">
           <Field>

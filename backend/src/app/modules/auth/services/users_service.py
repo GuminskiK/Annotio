@@ -6,6 +6,7 @@ import redis.asyncio as redis
 from fastapi import BackgroundTasks, File, UploadFile
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.config import settings
 from src.app.core.exceptions import (
     EmailTakenException,
@@ -26,6 +27,7 @@ from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Tokens import TokenTypes
 from src.app.modules.auth.models.Users import (
+    Role,
     User,
     UserAccessUpdate,
     UserCreate,
@@ -244,14 +246,23 @@ async def update_user_access(
     if not user:
         raise UserNotFoundException()
 
-    if access_update.role in user.roles:
+    roles = [
+        role if isinstance(role, Role) else Role(role)
+        for role in user.roles
+    ]
+    user.roles = roles
+    if access_update.role in roles:
         return user
 
-    user.roles = [*user.roles, access_update.role]
+    user.roles = [*roles, access_update.role]
 
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    user.roles = [
+        role if isinstance(role, Role) else Role(role)
+        for role in user.roles
+    ]
 
     for session_id in await getSessionsByUserId(redis, user.id):
         await updateSession(

@@ -72,3 +72,12 @@ class AssignmentStats(SQLModel):
     disputed: int
     rejected: int
     expired: int
+
+
+class AuditorReviewQueueItem(SQLModel):
+    assignment_id: uuid.UUID
+    task_id: uuid.UUID
+    campaign_id: uuid.UUID
+    campaign_title: str
+    instruction: str
+    submitted_at: datetime | None

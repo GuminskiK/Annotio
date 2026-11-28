@@ -36,6 +36,7 @@ import AdminRanking from './pages/dashboard/Admin/AdminRanking.tsx';
 import WalletPage from './pages/finance/WalletPage.tsx';
 import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
 import AdminPaymentOperations from './pages/dashboard/Admin/AdminPaymentOperations.tsx';
+import AuditorReviewQueuePage from './pages/tasks/AuditorReviewQueuePage.tsx';
 const App = () => {
   return (
     <AuthProvider>
@@ -64,6 +65,7 @@ const App = () => {
             <Route path="/notifications" element={<NotificationInbox />} />
             <Route path="/wallet" element={<WalletPage />} />
             <Route path="/assignments" element={<AssignmentsPage />} />
+            <Route path="/auditor/reviews" element={<AuditorReviewQueuePage />} />
 
             <Route path="/profile" element={<Profile />}>
               <Route index element={<Navigate to="settings" replace />} />

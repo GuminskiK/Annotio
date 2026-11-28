@@ -1,15 +1,21 @@
+from typing import Any, cast
 from uuid import UUID
 
-from typing import Any, cast
-
-from sqlmodel import select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.app.core.exceptions import CampaignNotFoundException, TaskNotFoundException
-from src.app.modules.campaigns.models.Campaigns import Campaign
-from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAssignmentStatus
-from src.app.modules.tasks.models.Tasks import Task
+from src.app.core.exceptions import (
+    CampaignNotFoundException,
+    ConflictException,
+    TaskNotFoundException,
+)
 from src.app.core.logger import get_logger
+from src.app.modules.campaigns.models.Campaigns import Campaign
+from src.app.modules.tasks.models.TaskAssignments import (
+    TaskAssignment,
+    TaskAssignmentStatus,
+)
+from src.app.modules.tasks.models.Tasks import Task
 
 logger = get_logger(__name__)
 
@@ -18,9 +24,21 @@ async def fetch_task_result(session: AsyncSession, task_id: UUID, user_id: UUID)
     task_result = await session.exec(
         select(Task).where(Task.id == task_id, Task.owner_id == user_id)
     )
-    if task_result.one_or_none() is None:
+    task = task_result.one_or_none()
+    if task is None:
         logger.warning("task_result_export_failed_not_found", task_id=str(task_id), user_id=str(user_id))
         raise TaskNotFoundException()
+
+    accepted_count_result = await session.exec(
+        select(func.count(col(TaskAssignment.id))).where(
+            TaskAssignment.task_id == task_id,
+            TaskAssignment.status == TaskAssignmentStatus.ACCEPTED,
+        )
+    )
+    if accepted_count_result.one() < task.required_assignments:
+        raise ConflictException(
+            "Task results are available only after all required assignments are accepted"
+        )
 
     result = await session.exec(
         select(TaskAssignment.result_data_json)
@@ -55,11 +73,29 @@ async def fetch_campaign_result(session: AsyncSession, campaign_id: UUID, user_i
         logger.warning("campaign_result_export_failed_not_found", campaign_id=str(campaign_id), user_id=str(user_id))
         raise CampaignNotFoundException()
 
+    completed_task_ids = (
+        select(cast(Any, TaskAssignment.task_id).label("task_id"))
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .where(TaskAssignment.status == TaskAssignmentStatus.ACCEPTED)
+        .group_by(
+            cast(Any, TaskAssignment.task_id),
+            cast(Any, Task.required_assignments),
+        )
+        .having(
+            func.count(col(TaskAssignment.id))
+            >= cast(Any, Task.required_assignments)
+        )
+        .subquery()
+    )
     result = await session.exec(
         select(Task.id, TaskAssignment.result_data_json)
         .join(
             TaskAssignment,
             cast(Any, TaskAssignment.task_id) == cast(Any, Task.id),
+        )
+        .join(
+            completed_task_ids,
+            completed_task_ids.c.task_id == Task.id,
         )
         .where(
             Task.campaign_id == campaign_id,

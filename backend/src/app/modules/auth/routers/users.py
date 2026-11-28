@@ -3,12 +3,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, File, Response, UploadFile
 from fastapi.responses import Response as FileResponse
+
+from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session, redis_client
 from src.app.deps.users import AdminUser, CurrentUser
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Users import (
     NewPasswordModel,
+    Role,
     UserAccessUpdate,
     UserCreate,
     UserRead,
@@ -123,8 +126,9 @@ async def patch_user_access(
     session: db_session,
     current_user: CurrentUser,
     access: UserAccessUpdate,
-    admin: AdminUser,
 ):
+    if access.role not in (Role.CLIENT, Role.AUDITOR):
+        raise ForbiddenException("You can only add the requester or auditor role to your own account")
     return await update_user_access(redis, session, current_user.user_id, access)
 
 @router.delete("/me", response_model=UserRead)

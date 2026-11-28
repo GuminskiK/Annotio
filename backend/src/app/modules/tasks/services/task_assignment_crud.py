@@ -2,15 +2,21 @@ from uuid import UUID
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.exceptions import TaskAssignmentNotFoundException
-from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
+from src.app.core.logger import get_logger
+from src.app.modules.audit.models.Dispute import Dispute
+from src.app.modules.auth.models.Users import Role
+from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
+from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentHistoryRead,
     AssignmentStats,
+    AuditorReviewQueueItem,
+    TaskAssignment,
     TaskAssignmentStatus,
 )
-from src.app.modules.audit.models.Dispute import Dispute
-from src.app.core.logger import get_logger
+from src.app.modules.tasks.models.Tasks import Task
 
 logger = get_logger(__name__)
 
@@ -82,3 +88,69 @@ async def fetch_my_assignment_stats(
         rejected=sum(assignment.status == TaskAssignmentStatus.REJECTED for assignment in assignments),
         expired=sum(assignment.status == TaskAssignmentStatus.EXPIRED for assignment in assignments),
     )
+
+
+async def fetch_auditor_review_queue(
+    session: AsyncSession,
+    auditor_id: UUID,
+) -> list[AuditorReviewQueueItem]:
+    result = await session.exec(
+        select(
+            TaskAssignment,
+            Task,
+            Campaign,
+        )
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+        .join(
+            CampaignAuditor,
+            (col(CampaignAuditor.campaign_id) == col(Campaign.id))
+            & (col(CampaignAuditor.auditor_id) == auditor_id),
+        )
+        .where(TaskAssignment.status == TaskAssignmentStatus.SUBMITTED)
+        .order_by(col(TaskAssignment.submitted_at).asc())
+    )
+    return [
+        AuditorReviewQueueItem(
+            assignment_id=assignment.id,
+            task_id=task.id,
+            campaign_id=campaign.id,
+            campaign_title=campaign.title,
+            instruction=str(task.data_json.get("instruction", "")),
+            submitted_at=assignment.submitted_at,
+        )
+        for assignment, task, campaign in result.all()
+    ]
+
+
+async def can_review_assignment(
+    session: AsyncSession,
+    assignment: TaskAssignment,
+    user_id: UUID,
+    roles: list[Role],
+    is_superuser: bool,
+) -> bool:
+    if is_superuser:
+        return True
+
+    campaign_result = await session.exec(
+        select(Campaign.id, Campaign.client_id)
+        .join(Task, col(Task.campaign_id) == col(Campaign.id))
+        .where(Task.id == assignment.task_id)
+    )
+    campaign = campaign_result.one_or_none()
+    if campaign is None:
+        return False
+    campaign_id, client_id = campaign
+    if client_id == user_id:
+        return True
+    if Role.AUDITOR not in roles:
+        return False
+
+    member_result = await session.exec(
+        select(CampaignAuditor.id).where(
+            CampaignAuditor.campaign_id == campaign_id,
+            CampaignAuditor.auditor_id == user_id,
+        )
+    )
+    return member_result.one_or_none() is not None

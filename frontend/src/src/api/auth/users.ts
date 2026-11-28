@@ -8,6 +8,13 @@ export const addUserRole = async (userId: string, role: BusinessRole): Promise<U
     return response.data;
 };
 
+export const addMyRole = async (
+    role: Exclude<BusinessRole, 'worker'>,
+): Promise<{ roles: BusinessRole[] }> => {
+    const response = await api.patch('/api/users/me/access', { role });
+    return response.data;
+};
+
 
 export const createUser = async (userData: UserCreateData): Promise<any> => {
     const response = await api.post('/api/users', userData, {

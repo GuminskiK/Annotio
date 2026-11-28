@@ -105,6 +105,16 @@ export async function getTaskStats(taskId: string): Promise<TaskStats> {
   return response.data;
 }
 
+export async function exportTaskResults(taskId: string): Promise<{ task_id: string; results: unknown[] }> {
+  return (await api.get(`/api/export/task/${taskId}`)).data;
+}
+
+export async function exportCampaignResults(
+  campaignId: string,
+): Promise<{ campaign_id: string; results: { task_id: string; results: unknown[] }[] }> {
+  return (await api.get(`/api/export/campaign/${campaignId}`)).data;
+}
+
 export async function createTask(payload: Omit<Task, "id" | "owner_id">): Promise<Task> {
   const response = await api.post("/api/tasks", payload);
   return response.data;

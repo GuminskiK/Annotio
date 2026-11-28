@@ -16,6 +16,7 @@ MODEL_MODULES = (
     "src.app.modules.audit.models.Dispute",
     "src.app.modules.audit.models.QualityMetric",
     "src.app.modules.campaigns.models.Campaigns",
+    "src.app.modules.campaigns.models.CampaignAuditor",
     "src.app.modules.finance.models.IdempotencyKey",
     "src.app.modules.finance.models.PaymentOperation",
     "src.app.modules.finance.models.Transaction",

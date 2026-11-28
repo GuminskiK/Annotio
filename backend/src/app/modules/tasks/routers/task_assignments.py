@@ -2,17 +2,22 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
+
+from src.app.core.exceptions import ForbiddenException
+from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
-from src.app.core.exceptions import ForbiddenException
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentHistoryRead,
     AssignmentStats,
-    TaskAssignmentCreate,
+    AuditorReviewQueueItem,
     TaskAssignmentRead,
 )
-from src.app.modules.tasks.models.TaskViews import TaskAssignmentView, TaskReserveRequest
+from src.app.modules.tasks.models.TaskViews import (
+    TaskAssignmentView,
+    TaskReserveRequest,
+)
 from src.app.modules.tasks.services.task_assignment_change_status import (
     accept_task_assignment,
     auditor_won_dispute,
@@ -20,18 +25,19 @@ from src.app.modules.tasks.services.task_assignment_change_status import (
     reject_task_assignment,
 )
 from src.app.modules.tasks.services.task_assignment_crud import (
+    can_review_assignment,
+    fetch_auditor_review_queue,
     fetch_my_assignment_history,
     fetch_my_assignment_stats,
     fetch_task_assignment_by_id,
     fetch_user_task_assignments,
 )
 from src.app.modules.tasks.services.task_assignment_service import (
-    fetch_task_assignment_view,
     fetch_task_assignment_by_token,
+    fetch_task_assignment_view,
     reserve_task,
     submit_task_assignment,
 )
-from src.app.core.storage import object_storage
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
 
@@ -43,6 +49,13 @@ async def get_my_assignments(session: db_session, user: CurrentUser):
 @router.get("/mine/stats", response_model=AssignmentStats)
 async def get_my_assignment_stats(session: db_session, user: CurrentUser):
     return await fetch_my_assignment_stats(session, user.user_id)
+
+
+@router.get("/review-queue", response_model=list[AuditorReviewQueueItem])
+async def get_auditor_review_queue(session: db_session, user: CurrentUser):
+    if not user.is_superuser and Role.AUDITOR not in user.roles:
+        raise ForbiddenException("The auditor role is required to view the review queue")
+    return await fetch_auditor_review_queue(session, user.user_id)
 
 
 @router.get("/users/{user_id}", response_model=list[TaskAssignmentRead])
@@ -62,15 +75,33 @@ async def post_reserve_task(session: db_session, user: CurrentUser, request: Tas
 
 @router.get("/{assignment_id}/view", response_model=TaskAssignmentView)
 async def get_assignment_view(session: db_session, user: CurrentUser, assignment_id: UUID):
-    access_user_id = None if user.is_superuser or Role.AUDITOR in user.roles else user.user_id
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if assignment.worker_id != user.user_id and not await can_review_assignment(
+        session,
+        assignment,
+        user.user_id,
+        user.roles,
+        user.is_superuser,
+    ):
+        raise ForbiddenException("You do not have access to review this assignment")
+    access_user_id = user.user_id if assignment.worker_id == user.user_id else None
     return await fetch_task_assignment_view(session, assignment_id, access_user_id)
 
 
 @router.get("/{assignment_id}/files/{resource_id}")
 async def get_assignment_file(session: db_session, user: CurrentUser, assignment_id: UUID, resource_id: UUID):
-    access_user_id = None if user.is_superuser or Role.AUDITOR in user.roles else user.user_id
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if assignment.worker_id != user.user_id and not await can_review_assignment(
+        session,
+        assignment,
+        user.user_id,
+        user.roles,
+        user.is_superuser,
+    ):
+        raise ForbiddenException("You do not have access to review this assignment")
+    access_user_id = user.user_id if assignment.worker_id == user.user_id else None
     resource = await fetch_task_assignment_view(session, assignment_id, access_user_id, resource_id=resource_id)
-    if not resource:
+    if not isinstance(resource, str):
         raise HTTPException(status_code=404, detail="Resource not found")
     data, content_type = await object_storage.download(resource)
     return Response(content=data, media_type=content_type)
@@ -86,11 +117,17 @@ async def post_submit_task_assignment(session: db_session, token: str, result_da
 
 
 @router.post("/accept/{assignment_id}", response_model=TaskAssignmentRead)
-async def post_accept_task_assignment(session: db_session, assignment_id: UUID):
+async def post_accept_task_assignment(session: db_session, assignment_id: UUID, user: CurrentUser):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if not await can_review_assignment(session, assignment, user.user_id, user.roles, user.is_superuser):
+        raise ForbiddenException("You do not have permission to review this assignment")
     return await accept_task_assignment(session, assignment_id)
 
 @router.post("/reject/{assignment_id}", response_model=TaskAssignmentRead)
-async def post_reject_task_assignment(session: db_session, assignment_id: UUID):
+async def post_reject_task_assignment(session: db_session, assignment_id: UUID, user: CurrentUser):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if not await can_review_assignment(session, assignment, user.user_id, user.roles, user.is_superuser):
+        raise ForbiddenException("You do not have permission to review this assignment")
     return await reject_task_assignment(session, assignment_id)
 
 @router.post("/dispute/{assignment_id}", response_model=TaskAssignmentRead)
@@ -106,7 +143,10 @@ async def post_dispute_rejection(
     return await dispute_rejection(session, assignment_id, worker_reason)
 
 @router.post("/auditor_won_dispute/{assignment_id}", response_model=TaskAssignmentRead)
-async def post_auditor_won_dispute(session: db_session, assignment_id: UUID):
+async def post_auditor_won_dispute(session: db_session, assignment_id: UUID, user: CurrentUser):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if not await can_review_assignment(session, assignment, user.user_id, user.roles, user.is_superuser):
+        raise ForbiddenException("You do not have permission to resolve this dispute")
     return await auditor_won_dispute(session, assignment_id)
 
 

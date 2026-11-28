@@ -1,23 +1,68 @@
 from uuid import UUID
 
 from fastapi import APIRouter
+
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
+from src.app.modules.campaigns.models.CampaignAuditor import (
+    CampaignAuditorInvite,
+    CampaignAuditorRead,
+)
 from src.app.modules.campaigns.models.Campaigns import (
     CampaignCreate,
     CampaignRead,
     CampaignUpdate,
 )
 from src.app.modules.campaigns.services.campaign_service import (
+    activate_campaign,
+    add_campaign_auditor,
     create_campaign,
     delete_campaign,
+    fetch_campaign_auditors,
     fetch_campaign_by_id,
     fetch_user_campaigns,
-    activate_campaign,
+    remove_campaign_auditor,
     update_campaign,
 )
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
+
+@router.get("/{campaign_id}/auditors", response_model=list[CampaignAuditorRead])
+async def get_campaign_auditors(
+    session: db_session,
+    user: CurrentUser,
+    campaign_id: UUID,
+):
+    return await fetch_campaign_auditors(session, campaign_id, user.user_id)
+
+
+@router.post(
+    "/{campaign_id}/auditors",
+    response_model=CampaignAuditorRead,
+    status_code=201,
+)
+async def post_campaign_auditor(
+    session: db_session,
+    user: CurrentUser,
+    campaign_id: UUID,
+    invite: CampaignAuditorInvite,
+):
+    return await add_campaign_auditor(
+        session,
+        campaign_id,
+        user.user_id,
+        invite.username,
+    )
+
+
+@router.delete("/{campaign_id}/auditors/{auditor_id}", status_code=204)
+async def delete_campaign_auditor(
+    session: db_session,
+    user: CurrentUser,
+    campaign_id: UUID,
+    auditor_id: UUID,
+):
+    await remove_campaign_auditor(session, campaign_id, user.user_id, auditor_id)
 
 @router.post("", response_model=CampaignRead, status_code=201)
 async def post_campaign(session: db_session, user: CurrentUser, campaign: CampaignCreate):

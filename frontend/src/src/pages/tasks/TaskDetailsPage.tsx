@@ -1,16 +1,32 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getTask, getTaskStats, type Task, type TaskStats } from "@/api/tasks";
+import { exportTaskResults, getTask, getTaskStats, type Task, type TaskStats } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { downloadJson } from "@/lib/downloadJson";
+import { useAuth } from "@/context/AuthContext";
+import { toast } from "sonner";
 
 export default function TaskDetailsPage() {
   const { taskId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [task, setTask] = useState<Task | null>(null);
   const [stats, setStats] = useState<TaskStats | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const isOwner = task?.owner_id === user?.id;
+  const taskCompleted = stats !== null && stats.accepted_assignments >= stats.required_assignments;
+
+  const handleTaskExport = async () => {
+    if (!taskId) return;
+    try {
+      const results = await exportTaskResults(taskId);
+      downloadJson(`task-${taskId}-wyniki.json`, results);
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Nie udało się pobrać wyników taska.");
+    }
+  };
 
   useEffect(() => {
     if (!taskId) return;
@@ -63,6 +79,23 @@ export default function TaskDetailsPage() {
             <p>Odrzucone: {stats.rejected_assignments}</p>
             <p>Wygasłe: {stats.expired_assignments}</p>
             <p>Postęp: {stats.progress_percentage.toFixed(1)}%</p>
+          </CardContent>
+        </Card>
+      )}
+      {isOwner && (
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <p className="font-medium">Wyniki taska</p>
+              <p className="text-sm text-muted-foreground">
+                {taskCompleted
+                  ? "Wynik jest dostępny — wszystkie wymagane wykonania zaakceptowano."
+                  : "Wyniki będą dostępne po zaakceptowaniu wszystkich wymaganych wykonań."}
+              </p>
+            </div>
+            <Button onClick={() => void handleTaskExport()} disabled={!taskCompleted}>
+              Pobierz wyniki
+            </Button>
           </CardContent>
         </Card>
       )}

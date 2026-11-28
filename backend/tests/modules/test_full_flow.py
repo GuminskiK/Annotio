@@ -146,6 +146,25 @@ async def test_flow(
     wallet = await db_session.get(Wallet, user.id)
     assert wallet.available_balance == Decimal("2.50")
 
+    incomplete_task = Task(
+        campaign_id=UUID(campaign_id),
+        owner_id=requester_user.id,
+        reward=Decimal("1.00"),
+        required_assignments=2,
+        data_json={"instruction": "Incomplete positive task"},
+    )
+    db_session.add(incomplete_task)
+    await db_session.flush()
+    db_session.add(
+        TaskAssignment(
+            task_id=incomplete_task.id,
+            worker_id=user.id,
+            status=TaskAssignmentStatus.ACCEPTED,
+            result_data_json={"answer": "one accepted result"},
+        )
+    )
+    await db_session.commit()
+
     resp = requester_client.get(f"/export/campaign/{campaign_id}")
     assert resp.status_code == 200
     export_data = resp.json()
@@ -154,11 +173,15 @@ async def test_flow(
     assert export_data["results"][0]["task_id"] == str(task["id"])
     assert len(export_data["results"][0]["results"]) == 1
     assert export_data["results"][0]["results"][0]["answer"] == "Resp test"
+    assert all(item["task_id"] != str(incomplete_task.id) for item in export_data["results"])
 
     resp = requester_client.get(f"/export/task/{task['id']}")
     assert resp.status_code == 200
     export_data = resp.json()
     assert export_data["task_id"] == str(task["id"])
+
+    incomplete_export = requester_client.get(f"/export/task/{incomplete_task.id}")
+    assert incomplete_export.status_code == 409
 
     resp = requester_client.get(f"/stats/task/{task['id']}")
     assert resp.status_code == 200
@@ -197,9 +220,9 @@ async def test_flow(
     stats_response = authenticated_client.get("/task_assignments/mine/stats")
     assert stats_response.status_code == 200
     assert stats_response.json() == {
-        "total": 2,
+        "total": 3,
         "active": 1,
-        "completed": 1,
+        "completed": 2,
         "disputed": 1,
         "rejected": 0,
         "expired": 0,
