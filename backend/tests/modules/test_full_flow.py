@@ -63,6 +63,7 @@ async def test_flow(
 
     assert tasks_data["total"] == 1
     assert len(tasks_data["items"]) == 1
+    assert tasks_data["items"][0]["campaign_title"] == "Test campaign"
 
     task = tasks_data["items"][0]
 
@@ -76,6 +77,15 @@ async def test_flow(
         json={"task_id": task["id"]},
     )
     assert resp.status_code == 201
+    first_reservation = resp.json()
+
+    repeated_resp = authenticated_client.post(
+        "/task_assignments/reserve",
+        json={"task_id": task["id"]},
+    )
+    assert repeated_resp.status_code == 201
+    assert repeated_resp.json()["id"] == first_reservation["id"]
+    assert repeated_resp.json()["token"] == first_reservation["token"]
 
     assignments = await db_session.exec(
         select(TaskAssignment).where(TaskAssignment.worker_id == user.id)
@@ -139,6 +149,10 @@ async def test_flow(
     assert quality_metric.rejected_tasks == 0
     assert quality_metric.rejection_rate == 0.0
 
+    personal_ranking_response = authenticated_client.get("/ranking/me")
+    assert personal_ranking_response.status_code == 200
+    assert personal_ranking_response.json()["rejection_rate"] == 0.0
+
 
     await db_session.refresh(wallet)
     assert wallet.locked_balance == Decimal("0.00")
@@ -183,6 +197,23 @@ async def test_flow(
     incomplete_export = requester_client.get(f"/export/task/{incomplete_task.id}")
     assert incomplete_export.status_code == 409
 
+    worker_campaign_response = authenticated_client.get(
+        f"/campaigns/{campaign_id}/worker-view"
+    )
+    assert worker_campaign_response.status_code == 200
+    worker_campaign = worker_campaign_response.json()
+    assert worker_campaign["creator_username"] == requester_user.username
+    assert worker_campaign["creator_rejection_rate"] is None
+    assert worker_campaign["stats"]["total_tasks"] == 2
+
+    available_tasks_response = authenticated_client.get(
+        f"/tasks?campaign_id={campaign_id}&available_only=true"
+    )
+    assert available_tasks_response.status_code == 200
+    available_tasks = available_tasks_response.json()
+    assert available_tasks["total"] == 1
+    assert available_tasks["items"][0]["id"] == str(incomplete_task.id)
+
     resp = requester_client.get(f"/stats/task/{task['id']}")
     assert resp.status_code == 200
     stats_data = resp.json()
@@ -213,6 +244,7 @@ async def test_flow(
     assert history_response.status_code == 200
     history = history_response.json()
     disputed_history = next(item for item in history if item["id"] == str(assignment.id))
+    assert disputed_history["task_title"] == task["data_json"]["instruction"]
     assert disputed_history["dispute_status"] == "OPEN"
     assert disputed_history["dispute_reason"] == "Proszę o ponowne sprawdzenie wyniku"
     assert "token" not in disputed_history

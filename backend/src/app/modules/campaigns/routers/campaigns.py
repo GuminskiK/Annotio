@@ -12,6 +12,7 @@ from src.app.modules.campaigns.models.Campaigns import (
     CampaignCreate,
     CampaignRead,
     CampaignUpdate,
+    WorkerCampaignView,
 )
 from src.app.modules.campaigns.services.campaign_service import (
     activate_campaign,
@@ -21,6 +22,7 @@ from src.app.modules.campaigns.services.campaign_service import (
     fetch_campaign_auditors,
     fetch_campaign_by_id,
     fetch_user_campaigns,
+    fetch_worker_campaign_view,
     remove_campaign_auditor,
     update_campaign,
 )
@@ -75,6 +77,14 @@ async def get_campaigns(session: db_session, user_id: UUID):
 @router.get("/mine", response_model=list[CampaignRead])
 async def get_my_campaigns(session: db_session, user: CurrentUser):
     return await fetch_user_campaigns(session, user.user_id)
+
+@router.get("/{campaign_id}/worker-view", response_model=WorkerCampaignView)
+async def get_worker_campaign_view(
+    session: db_session,
+    campaign_id: UUID,
+    user: CurrentUser,
+):
+    return await fetch_worker_campaign_view(session, campaign_id)
 
 @router.get("/{campaign_id}", response_model=CampaignRead)
 async def get_campaign(session: db_session, campaign_id: UUID):

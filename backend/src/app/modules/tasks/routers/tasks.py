@@ -45,6 +45,7 @@ async def get_tasks(
     task_answer_type: TaskAnswerType | None = None,
     owner_id: UUID | None = None,
     campaign_id: UUID | None = None,
+    available_only: bool = False,
 ):
     return await list_tasks(
         session=session,
@@ -60,6 +61,7 @@ async def get_tasks(
         answer_type=task_answer_type,
         owner_id=owner_id,
         campaign_id=campaign_id,
+        available_only=available_only,
     )
 
 @router.get("/users/{user_id}", response_model=list[TaskRead])

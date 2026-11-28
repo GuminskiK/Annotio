@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  activateCampaign,
   getCampaign,
   getCampaignAuditors,
   inviteCampaignAuditor,
@@ -28,6 +29,7 @@ export default function CampaignDetailsPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [invitePending, setInvitePending] = useState(false);
+  const [publishPending, setPublishPending] = useState(false);
   const isOwner = campaign?.client_id === user?.id;
 
   useEffect(() => {
@@ -84,6 +86,19 @@ export default function CampaignDetailsPage() {
     }
   };
 
+  const handlePublish = async () => {
+    if (!campaignId) return;
+    setPublishPending(true);
+    try {
+      setCampaign(await activateCampaign(campaignId));
+      toast.success("Kampania została opublikowana.");
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Nie udało się opublikować kampanii.");
+    } finally {
+      setPublishPending(false);
+    }
+  };
+
   const handleCampaignExport = async () => {
     if (!campaignId) return;
     try {
@@ -103,26 +118,42 @@ export default function CampaignDetailsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <Button variant="ghost" onClick={() => navigate("/campaigns/mine")}>← Moje kampanie</Button>
       <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
+        <CardHeader className="flex-row items-start gap-4">
           <div>
-            <CardTitle className="text-2xl">{campaign.title}</CardTitle>
+            <CardTitle className="text-3xl">{campaign.title}</CardTitle>
             <p className="mt-2 text-sm text-muted-foreground">{campaign.description}</p>
           </div>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">{campaign.status}</span>
         </CardHeader>
-        <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-          <p><span className="text-muted-foreground">Akceptacja:</span> {campaign.acceptance_strategy}</p>
-          <p><span className="text-muted-foreground">Zablokowany budżet:</span> {campaign.locked_budget ?? "—"}</p>
-          <p className="break-all sm:col-span-2"><span className="text-muted-foreground">ID:</span> {campaign.id}</p>
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-3 items-center">
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize"> Status: {campaign.status}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Akceptacja: {campaign.acceptance_strategy}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Zablokowany budżet: {campaign.locked_budget ?? "—"}</span>
         </CardContent>
       </Card>
+
+      <p className="break-all rounded-full bg-muted px-3 py-1 text-sm capitalize"><span className="text-muted-foreground">ID:</span> {campaign.id}</p>
+
+      {isOwner && campaign.status === "draft" && (
+        <Card className="mt-6">
+          <CardContent>
+            <div className="sm:col-span-2">
+              <Button onClick={() => void handlePublish()} disabled={publishPending || tasks.length === 0}>
+                {publishPending ? "Publikowanie..." : "Opublikuj kampanię"}
+              </Button>
+              {tasks.length === 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">Dodaj co najmniej jeden task przed publikacją.</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+          )}
+
       {isOwner && (
-        <Card>
-          <CardHeader><CardTitle>Audytorzy kampanii</CardTitle></CardHeader>
+        <Card className="mt-6">
+          <CardHeader><CardTitle className="text-left text-lg">Audytorzy kampanii</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground pb-2 text-left">
               Dodaj istniejące konto z rolą auditor. Przypisany audytor może oceniać przesłane wyniki tej kampanii.
             </p>
             <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void handleInviteAuditor(event)}>
@@ -159,29 +190,60 @@ export default function CampaignDetailsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Taski kampanii</h2>
           {isOwner && (
-            <Button variant="outline" onClick={() => void handleCampaignExport()}>
-              Pobierz wyniki zakończonych tasków
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => navigate(`/tasks/new?campaign_id=${campaign.id}`)}>Dodaj task</Button>
+              <Button variant="outline" onClick={() => void handleCampaignExport()}>
+                Pobierz wyniki zakończonych tasków
+              </Button>
+            </div>
           )}
         </div>
         {tasks.length === 0 ? (
           <Card><CardContent className="p-6 text-sm text-muted-foreground">Ta kampania nie ma jeszcze tasków.</CardContent></Card>
-        ) : tasks.map((task) => (
-          <Card key={task.id}>
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
-              <div>
-                <p className="font-medium">{String(task.data_json.instruction || "Task bez tytułu")}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {task.reward} · {task.required_assignments} wymaganych wykonań · {task.task_content_type}
-                </p>
+        ) : (
+          <Card>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[700px] text-left text-sm">
+                  <thead className="border-b text-muted-foreground">
+                    <tr>
+                      <th className="p-4">Task</th>
+                      <th className="p-4">Reward</th>
+                      <th className="p-4">Wymagane wykonania</th>
+                      <th className="p-4">Treść</th>
+                      <th className="p-4">Odpowiedź</th>
+                      <th className="p-4" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tasks.map((task) => (
+                      <tr key={task.id} className="border-b last:border-0">
+                        <td className="max-w-sm p-4">
+                          <p className="line-clamp-2 font-medium">
+                            {String(task.data_json.instruction || "Task bez tytułu")}
+                          </p>
+                        </td>
+                        <td className="p-4">{task.reward}</td>
+                        <td className="p-4">{task.required_assignments}</td>
+                        <td className="p-4">{task.task_content_type}</td>
+                        <td className="p-4">{task.task_answer_type}</td>
+                        <td className="p-4">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => navigate(`/tasks/${task.id}/details`)}
+                          >
+                            Szczegóły
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <Button variant="outline" onClick={() => navigate(`/tasks/${task.id}/details`)}>
-                Szczegóły taska
-              </Button>
             </CardContent>
           </Card>
-        ))}
-        <Button onClick={() => navigate(`/tasks/new?campaign_id=${campaign.id}`)}>Dodaj task</Button>
+        )}
       </section>
     </main>
   );

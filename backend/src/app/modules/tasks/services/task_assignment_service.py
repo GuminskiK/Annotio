@@ -2,32 +2,26 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import desc, or_
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.exceptions import (
     TaskAlreadyReservedException,
     TaskAssignmentNotFoundException,
     TaskNotFoundException,
 )
+from src.app.core.logger import get_logger
+from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
+    TASK_SLOT_OCCUPYING_STATUSES,
     TaskAssignment,
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task
-from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskViews import TaskAssignmentView, TaskResourceView
-from src.app.core.logger import get_logger
 
 logger = get_logger(__name__)
-
-active_statuses = (
-    TaskAssignmentStatus.RESERVED,
-    TaskAssignmentStatus.SUBMITTED,
-    TaskAssignmentStatus.ACCEPTED,
-    TaskAssignmentStatus.REJECTED_PENDING,
-    TaskAssignmentStatus.DISPUTED,
-)
 
 async def reserve_task(
     session: AsyncSession,
@@ -47,13 +41,33 @@ async def reserve_task(
         logger.warning("task_reservation_failed_task_not_found", task_id=str(task_id), worker_id=str(worker_id))
         raise TaskNotFoundException()
 
+    existing_result = await session.exec(
+        select(TaskAssignment)
+        .where(
+            TaskAssignment.task_id == task_id,
+            TaskAssignment.worker_id == worker_id,
+            TaskAssignment.status == TaskAssignmentStatus.RESERVED,
+            TaskAssignment.expires_at > func.now(),
+        )
+        .order_by(desc(TaskAssignment.reserved_at))
+        .limit(1)
+    )
+    existing_assignment = existing_result.one_or_none()
+    if existing_assignment is not None:
+        logger.info(
+            "task_reservation_reused",
+            assignment_id=str(existing_assignment.id),
+            task_id=str(task_id),
+            worker_id=str(worker_id),
+        )
+        return existing_assignment
 
     count_result = await session.exec(
         select(func.count())
         .select_from(TaskAssignment)
         .where(
             TaskAssignment.task_id == task_id,
-            cast(Any, TaskAssignment.status).in_(active_statuses),
+            cast(Any, TaskAssignment.status).in_(TASK_SLOT_OCCUPYING_STATUSES),
             or_(
                 TaskAssignment.status != TaskAssignmentStatus.RESERVED,
                 TaskAssignment.expires_at > func.now(),

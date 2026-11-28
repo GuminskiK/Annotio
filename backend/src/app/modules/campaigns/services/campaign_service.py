@@ -1,10 +1,12 @@
 from decimal import Decimal
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.app.core.config import settings
 from src.app.core.exceptions import (
     BadRequestException,
     CampaignNotDraft,
@@ -23,8 +25,10 @@ from src.app.modules.campaigns.models.Campaigns import (
     CampaignCreate,
     CampaignStatus,
     CampaignUpdate,
+    WorkerCampaignView,
 )
 from src.app.modules.finance.services.transaction_service import lock_funds
+from src.app.modules.tasks.services.stats import fetch_public_campaign_stats
 
 logger = get_logger(__name__)
 
@@ -49,6 +53,46 @@ async def fetch_campaign_by_id(session: AsyncSession, campaign_id: UUID):
         raise CampaignNotFoundException()
 
     return campaign
+
+
+async def fetch_worker_campaign_view(
+    session: AsyncSession,
+    campaign_id: UUID,
+) -> WorkerCampaignView:
+    result = await session.exec(
+        select(Campaign)
+        .options(
+            selectinload(cast(Any, Campaign.client)).selectinload(
+                cast(Any, User.quality_metric)
+            )
+        )
+        .where(
+            Campaign.id == campaign_id,
+            Campaign.status == CampaignStatus.ACTIVE,
+        )
+    )
+    campaign = result.one_or_none()
+    if campaign is None:
+        raise CampaignNotFoundException()
+
+    creator = campaign.client
+    ranking = creator.quality_metric
+    creator_rank = (
+        ranking.rejection_rate
+        if ranking is not None
+        and ranking.total_tasks >= settings.MIN_RANKING_TASK_NUMBER
+        and not ranking.blocked
+        else None
+    )
+    stats = await fetch_public_campaign_stats(session, campaign_id)
+    return WorkerCampaignView(
+        campaign_id=campaign.id,
+        title=campaign.title,
+        description=campaign.description,
+        creator_username=creator.username,
+        creator_rejection_rate=creator_rank,
+        stats=stats,
+    )
 
 
 async def fetch_user_campaigns(session: AsyncSession, client_id: UUID):

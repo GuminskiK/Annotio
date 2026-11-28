@@ -17,3 +17,5 @@ alembic upgrade head
 ```
 
 Docker Compose applies migrations before starting the backend.
+The application does not create database tables at runtime; apply migrations
+before starting the backend outside Docker as well.

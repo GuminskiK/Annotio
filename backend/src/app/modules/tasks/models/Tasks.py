@@ -53,8 +53,12 @@ class TaskRead(TaskBase):
     id: uuid.UUID
 
 
+class TaskListItem(TaskRead):
+    campaign_title: str
+
+
 class TaskPage(SQLModel):
-    items: list[TaskRead]
+    items: list[TaskListItem]
     total: int
     page: int
     page_size: int

@@ -3,8 +3,8 @@ from decimal import Decimal
 from typing import Any, cast
 from fastapi import UploadFile
 
-from sqlalchemy import asc, desc
-from sqlmodel import func, select
+from sqlalchemy import asc, desc, or_
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.core.exceptions import (
@@ -16,13 +16,18 @@ from src.app.core.exceptions import (
     CampaignNotDraft,
     TimeLimitTooShortException
 )
+from src.app.modules.tasks.models.TaskAssignments import (
+    TASK_SLOT_OCCUPYING_STATUSES,
+    TaskAssignment,
+    TaskAssignmentStatus,
+)
 from src.app.modules.tasks.models.Tasks import (
     Task,
     TaskContentType,
     TaskAnswerType,
     TaskCreate,
+    TaskListItem,
     TaskPage,
-    TaskRead,
     TaskUpdate,
 )
 from src.app.core.storage import object_storage
@@ -152,6 +157,7 @@ async def list_tasks(
     answer_type: TaskAnswerType | None = None,
     owner_id: UUID | None = None,
     campaign_id: UUID | None = None,
+    available_only: bool = False,
 ) -> TaskPage:
     filters = []
     if reward_min is not None:
@@ -170,10 +176,36 @@ async def list_tasks(
         filters.append(Task.owner_id == owner_id)
     if campaign_id is not None:
         filters.append(Task.campaign_id == campaign_id)
+    if available_only:
+        filters.extend(
+            [
+                Campaign.status == CampaignStatus.ACTIVE,
+                (
+                    select(func.count())
+                    .select_from(TaskAssignment)
+                    .where(
+                        col(TaskAssignment.task_id) == col(Task.id),
+                        cast(Any, TaskAssignment.status).in_(TASK_SLOT_OCCUPYING_STATUSES),
+                        or_(
+                            cast(Any, TaskAssignment.status)
+                            != TaskAssignmentStatus.RESERVED,
+                            TaskAssignment.expires_at > func.now(),
+                        ),
+                    )
+                    .correlate(Task)
+                    .scalar_subquery()
+                    < Task.required_assignments
+                ),
+            ]
+        )
 
-    count_result = await session.exec(
-        select(func.count()).select_from(Task).where(*filters)
-    )
+    count_query = select(func.count()).select_from(Task)
+    if available_only:
+        count_query = count_query.join(
+            Campaign,
+            col(Campaign.id) == col(Task.campaign_id),
+        )
+    count_result = await session.exec(count_query.where(*filters))
     total = count_result.one()
 
     order_by = []
@@ -190,11 +222,20 @@ async def list_tasks(
 
     offset = (page - 1) * page_size
     result = await session.exec(
-        select(Task).where(*filters).order_by(*order_by).offset(offset).limit(page_size)
+        select(Task, Campaign.title)
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+        .where(*filters)
+        .order_by(*order_by)
+        .offset(offset)
+        .limit(page_size)
     )
     pages = (total + page_size - 1) // page_size if total else 0
+    items = [
+        TaskListItem(**task.model_dump(), campaign_title=campaign_title)
+        for task, campaign_title in result.all()
+    ]
     return TaskPage(
-        items=cast(list[TaskRead], list(result.all())),
+        items=items,
         total=total,
         page=page,
         page_size=page_size,

@@ -23,6 +23,15 @@ class TaskAssignmentStatus(str, Enum):
     EXPIRED = "EXPIRED"
 
 
+TASK_SLOT_OCCUPYING_STATUSES = (
+    TaskAssignmentStatus.RESERVED,
+    TaskAssignmentStatus.SUBMITTED,
+    TaskAssignmentStatus.ACCEPTED,
+    TaskAssignmentStatus.REJECTED_PENDING,
+    TaskAssignmentStatus.DISPUTED,
+)
+
+
 class TaskAssignmentBase(SQLModel):
     task_id: uuid.UUID = Field(foreign_key="task.id", index=True)
     worker_id: uuid.UUID = Field(foreign_key="user.id", index=True)
@@ -55,6 +64,7 @@ class TaskAssignmentRead(TaskAssignmentBase):
 class AssignmentHistoryRead(SQLModel):
     id: uuid.UUID
     task_id: uuid.UUID
+    task_title: str
     status: TaskAssignmentStatus
     expires_at: datetime
     reserved_at: datetime

@@ -6,7 +6,7 @@ from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.exceptions import CampaignNotFoundException, TaskNotFoundException
-from src.app.modules.campaigns.models.Campaigns import Campaign
+from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.Stats import CampaignStats, TaskStats
 from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAssignmentStatus
 from src.app.modules.tasks.models.Tasks import Task
@@ -91,6 +91,29 @@ async def fetch_campaign_stats(session: AsyncSession, campaign_id: UUID, user_id
         logger.warning("campaign_stats_failed_not_found", campaign_id=str(campaign_id), user_id=str(user_id))
         raise CampaignNotFoundException()
 
+    return await _build_campaign_stats(session, campaign_id)
+
+
+async def fetch_public_campaign_stats(
+    session: AsyncSession,
+    campaign_id: UUID,
+) -> CampaignStats:
+    campaign_result = await session.exec(
+        select(Campaign).where(
+            Campaign.id == campaign_id,
+            Campaign.status == CampaignStatus.ACTIVE,
+        )
+    )
+    if campaign_result.one_or_none() is None:
+        raise CampaignNotFoundException()
+
+    return await _build_campaign_stats(session, campaign_id)
+
+
+async def _build_campaign_stats(
+    session: AsyncSession,
+    campaign_id: UUID,
+) -> CampaignStats:
     total_tasks_result = await session.exec(
         select(func.count(cast(Any, Task.id))).where(Task.campaign_id == campaign_id)
     )

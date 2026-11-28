@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getMyCampaigns, type Campaign } from "@/api/campaigns";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 
 export default function MyCampaignsPage() {
   const navigate = useNavigate();
@@ -22,7 +22,6 @@ export default function MyCampaignsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Moje kampanie</h1>
-          <p className="text-sm text-muted-foreground">Kampanie utworzone przez Ciebie.</p>
         </div>
         <Button onClick={() => navigate("/campaigns/new")}>Utwórz kampanię</Button>
       </div>
@@ -32,23 +31,47 @@ export default function MyCampaignsPage() {
       ) : campaigns.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-muted-foreground">Nie masz jeszcze kampanii.</CardContent></Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {campaigns.map((campaign) => (
-            <Card key={campaign.id}>
-              <CardHeader>
-                <CardTitle>{campaign.title}</CardTitle>
-                <span className="w-fit rounded-full bg-muted px-2 py-1 text-xs capitalize">{campaign.status}</span>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="line-clamp-3 text-sm text-muted-foreground">{campaign.description}</p>
-                <p className="text-xs text-muted-foreground">Strategia: {campaign.acceptance_strategy}</p>
-                <Button variant="outline" onClick={() => navigate(`/campaigns/${campaign.id}`)}>
-                  Szczegóły kampanii
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left text-sm">
+                <thead className="border-b text-muted-foreground">
+                  <tr>
+                    <th className="p-4">Kampania</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4">Strategia akceptacji</th>
+                    <th className="p-4">Zablokowany budżet</th>
+                    <th className="p-4" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {campaigns.map((campaign) => (
+                    <tr key={campaign.id} className="border-b last:border-0">
+                      <td className="max-w-md p-4">
+                        <p className="font-medium">{campaign.title}</p>
+                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                          {campaign.description}
+                        </p>
+                      </td>
+                      <td className="p-4 capitalize">{campaign.status}</td>
+                      <td className="p-4">{campaign.acceptance_strategy}</td>
+                      <td className="p-4">{campaign.locked_budget}</td>
+                      <td className="p-4">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(`/campaigns/${campaign.id}`)}
+                        >
+                          Szczegóły
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
       )}
     </main>
   );

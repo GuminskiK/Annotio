@@ -26,6 +26,7 @@ export default function TasksPage() {
     const result = await listTasks({
       page,
       page_size: 12,
+      available_only: true,
       ...filters,
       reward_order: filters.reward_order as "asc" | "desc" | undefined,
       time_order: filters.time_order as "asc" | "desc" | undefined,
@@ -66,7 +67,61 @@ export default function TasksPage() {
           <Button className="sm:col-span-2 lg:col-span-4" variant="outline" onClick={() => loadTasks().catch(console.error)}>Zastosuj filtry</Button>
         </CardContent>}
       </Card>
-      <Card><CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-muted-foreground"><tr><th className="p-4">Task</th><th className="p-4">Reward</th><th className="p-4">Czas</th><th className="p-4">Treść</th><th className="p-4">Odpowiedź</th><th className="p-4">Campaign</th><th className="p-4" /></tr></thead><tbody>{tasks.map((task) => <tr key={task.id} className="border-b last:border-0"><td className="p-4 font-mono text-xs">{task.id}</td><td className="p-4">{task.reward}</td><td className="p-4">{task.time_limit_minutes} min</td><td className="p-4">{task.task_content_type}</td><td className="p-4">{task.task_answer_type}</td><td className="p-4 font-mono text-xs">{task.campaign_id}</td><td className="p-4"><Button size="sm" onClick={() => navigate(`/tasks/${task.id}/execute`)}>Wykonaj</Button></td></tr>)}{tasks.length === 0 && <tr><td className="p-8 text-center text-muted-foreground" colSpan={7}>Brak zadań dla wybranych filtrów.</td></tr>}</tbody></table></div></CardContent></Card>
+      <Card>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b text-muted-foreground">
+                <tr>
+                  <th className="p-4">Task</th>
+                  <th className="p-4">Reward</th>
+                  <th className="p-4">Czas</th>
+                  <th className="p-4">Treść</th>
+                  <th className="p-4">Odpowiedź</th>
+                  <th className="p-4">Kampania</th>
+                  <th className="p-4" />
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.map((task) => (
+                  <tr key={task.id} className="border-b last:border-0">
+                    <td className="max-w-sm p-4">
+                      <p className="line-clamp-2 font-medium">
+                        {String(task.data_json.instruction || "Task bez tytułu")}
+                      </p>
+                    </td>
+                    <td className="p-4">{task.reward}</td>
+                    <td className="p-4">{task.time_limit_minutes} min</td>
+                    <td className="p-4">{task.task_content_type}</td>
+                    <td className="p-4">{task.task_answer_type}</td>
+                    <td className="p-4">
+                      <Button
+                        variant="link"
+                        className="h-auto p-0 text-left"
+                        onClick={() => navigate(`/campaigns/${task.campaign_id}/worker`)}
+                      >
+                        {task.campaign_title || "Kampania"}
+                      </Button>
+                    </td>
+                    <td className="p-4">
+                      <Button size="sm" onClick={() => navigate(`/tasks/${task.id}/execute`)}>
+                        Wykonaj
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                {tasks.length === 0 && (
+                  <tr>
+                    <td className="p-8 text-center text-muted-foreground" colSpan={7}>
+                      Brak zadań dla wybranych filtrów.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
       <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Strona {page} z {Math.max(pages, 1)}</span><div className="flex gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Poprzednia</Button><Button variant="outline" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Następna</Button></div></div>
     </main>
   );

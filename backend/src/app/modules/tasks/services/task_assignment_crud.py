@@ -44,11 +44,12 @@ async def fetch_my_assignment_history(
     worker_id: UUID,
 ) -> list[AssignmentHistoryRead]:
     result = await session.exec(
-        select(TaskAssignment, Dispute)
+        select(TaskAssignment, Dispute, Task)
         .outerjoin(
             Dispute,
             col(Dispute.assignment_id) == col(TaskAssignment.id),
         )
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
         .where(TaskAssignment.worker_id == worker_id)
         .order_by(col(TaskAssignment.reserved_at).desc())
     )
@@ -56,6 +57,7 @@ async def fetch_my_assignment_history(
         AssignmentHistoryRead(
             id=assignment.id,
             task_id=assignment.task_id,
+            task_title=str(task.data_json.get("instruction") or "Task bez tytułu"),
             status=assignment.status,
             expires_at=assignment.expires_at,
             reserved_at=assignment.reserved_at,
@@ -65,7 +67,7 @@ async def fetch_my_assignment_history(
             dispute_status=dispute.status.value if dispute else None,
             dispute_reason=dispute.worker_reason if dispute else None,
         )
-        for assignment, dispute in result.all()
+        for assignment, dispute, task in result.all()
     ]
 
 

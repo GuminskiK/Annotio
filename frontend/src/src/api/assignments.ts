@@ -3,6 +3,7 @@ import { api } from "@/api/axiosClient";
 export type AssignmentHistory = {
   id: string;
   task_id: string;
+  task_title: string;
   status: string;
   expires_at: string;
   reserved_at: string;

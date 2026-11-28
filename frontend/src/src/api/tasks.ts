@@ -6,6 +6,7 @@ export type TaskAnswerType = "text" | "single_choice" | "multiple_choice";
 export type Task = {
   id: string;
   campaign_id: string;
+  campaign_title?: string;
   owner_id: string;
   reward: string;
   time_limit_minutes: number;
@@ -70,6 +71,7 @@ export type TaskFilters = {
   task_answer_type?: TaskAnswerType;
   owner_id?: string;
   campaign_id?: string;
+  available_only?: boolean;
 };
 
 export async function listTasks(filters: TaskFilters): Promise<TaskPage> {

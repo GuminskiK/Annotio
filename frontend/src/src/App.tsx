@@ -29,6 +29,7 @@ import NotificationInbox from './pages/notifications/NotificationInbox.tsx';
 import AdminNotifications from './pages/dashboard/Admin/AdminNotifications.tsx';
 import MyCampaignsPage from './pages/campaigns/MyCampaignsPage.tsx';
 import CampaignDetailsPage from './pages/campaigns/CampaignDetailsPage.tsx';
+import WorkerCampaignPage from './pages/campaigns/WorkerCampaignPage.tsx';
 import MyTasksPage from './pages/tasks/MyTasksPage.tsx';
 import TaskDetailsPage from './pages/tasks/TaskDetailsPage.tsx';
 import AdminMonitoring from './pages/dashboard/Admin/AdminMonitoring.tsx';
@@ -60,6 +61,7 @@ const App = () => {
             <Route path="/campaigns/new" element={<CampaignWizard />} />
             <Route path="/campaigns/mine" element={<MyCampaignsPage />} />
             <Route path="/campaigns/:campaignId" element={<CampaignDetailsPage />} />
+            <Route path="/campaigns/:campaignId/worker" element={<WorkerCampaignPage />} />
             <Route path="/my-tasks" element={<MyTasksPage />} />
             <Route path="/tasks/:taskId/details" element={<TaskDetailsPage />} />
             <Route path="/notifications" element={<NotificationInbox />} />

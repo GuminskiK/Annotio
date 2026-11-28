@@ -15,6 +15,24 @@ export type CampaignAuditor = {
   username: string;
 };
 
+export type WorkerCampaignView = {
+  campaign_id: string;
+  title: string;
+  description: string;
+  creator_username: string;
+  creator_rejection_rate: number | null;
+  stats: {
+    total_tasks: number;
+    total_required_assignments: number;
+    total_accepted_assignments: number;
+    total_submitted_assignments: number;
+    total_reserved_assignments: number;
+    total_rejected_assignments: number;
+    total_expired_assignments: number;
+    overall_progress_percentage: number;
+  };
+};
+
 export async function getMyCampaigns(): Promise<Campaign[]> {
   const response = await api.get("/api/campaigns/mine");
   return response.data;
@@ -22,6 +40,15 @@ export async function getMyCampaigns(): Promise<Campaign[]> {
 
 export async function getCampaign(campaignId: string): Promise<Campaign> {
   const response = await api.get<Campaign>(`/api/campaigns/${campaignId}`);
+  return response.data;
+}
+
+export async function getWorkerCampaignView(campaignId: string): Promise<WorkerCampaignView> {
+  return (await api.get<WorkerCampaignView>(`/api/campaigns/${campaignId}/worker-view`)).data;
+}
+
+export async function activateCampaign(campaignId: string): Promise<Campaign> {
+  const response = await api.patch<Campaign>(`/api/campaigns/${campaignId}/activate`);
   return response.data;
 }
 
@@ -45,9 +72,7 @@ export async function removeCampaignAuditor(campaignId: string, auditorId: strin
 export async function createCampaign(payload: {
   title: string;
   description: string;
-  total_budget: string;
   acceptance_strategy: "auto_48h" | "auditor_required";
-  status: "draft" | "active" | "paused" | "finished";
 }): Promise<Campaign> {
   const response = await api.post("/api/campaigns", {
     title: payload.title,

@@ -29,17 +29,13 @@ async def lifespan(app: FastAPI):
     import json
 
     from sqlalchemy.orm import selectinload
-    from sqlmodel import SQLModel, select
+    from sqlmodel import select
     from src.app.modules.auth.models.BackupCodes import BackupCode
     from src.app.modules.auth.models.Users import Role, User
     from src.app.modules.tasks.models.ResourceFile import ResourceFile
     from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
     from src.app.modules.auth.utils.auth_utils import get_password_hash
     from src.app.modules.auth.utils.users_utils import get_blind_index
-
-    async with db_deps.engine.begin() as connection:
-        await connection.run_sync(SQLModel.metadata.create_all)
-    main_logger.info("database_schema_initialized")
 
     async with db_deps.AsyncSessionLocal() as session:
         query = select(User).options(selectinload(User.api_keys)) # type: ignore[arg-type]

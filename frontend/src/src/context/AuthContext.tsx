@@ -14,6 +14,8 @@ interface AuthContextType {
   updateUser: (updatedData: User) => void;
 }
 
+type CurrentUserResponse = Omit<User, 'id'> & { user_id: string };
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -22,9 +24,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const fetchUserProfile = useCallback(async () => {
     try {
-      const response = await api.get<User>('/api/users/me'); 
-      setUser(response.data);
-      return response.data;
+      const response = await api.get<CurrentUserResponse>('/api/users/me');
+      const currentUser: User = { ...response.data, id: response.data.user_id };
+      setUser(currentUser);
+      return currentUser;
     } catch (error) {
       setUser(null);
       return null;

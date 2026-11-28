@@ -4,6 +4,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from sqlmodel import Field, Relationship, SQLModel
+from src.app.modules.tasks.models.Stats import CampaignStats
 
 if TYPE_CHECKING:
     from ...auth.models.Users import User
@@ -40,6 +41,16 @@ class CampaignRead(CampaignBase):
     id: uuid.UUID
     status: CampaignStatus
     locked_budget: Decimal
+
+
+class WorkerCampaignView(SQLModel):
+    campaign_id: uuid.UUID
+    title: str
+    description: str
+    creator_username: str
+    creator_rejection_rate: float | None
+    stats: CampaignStats
+
 
 class CampaignUpdate(SQLModel):
     title: str | None = None
