@@ -4,8 +4,11 @@ from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
+from src.app.core.exceptions import ForbiddenException
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
+    AssignmentHistoryRead,
+    AssignmentStats,
     TaskAssignmentCreate,
     TaskAssignmentRead,
 )
@@ -17,6 +20,8 @@ from src.app.modules.tasks.services.task_assignment_change_status import (
     reject_task_assignment,
 )
 from src.app.modules.tasks.services.task_assignment_crud import (
+    fetch_my_assignment_history,
+    fetch_my_assignment_stats,
     fetch_task_assignment_by_id,
     fetch_user_task_assignments,
 )
@@ -29,6 +34,16 @@ from src.app.modules.tasks.services.task_assignment_service import (
 from src.app.core.storage import object_storage
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
+
+@router.get("/mine", response_model=list[AssignmentHistoryRead])
+async def get_my_assignments(session: db_session, user: CurrentUser):
+    return await fetch_my_assignment_history(session, user.user_id)
+
+
+@router.get("/mine/stats", response_model=AssignmentStats)
+async def get_my_assignment_stats(session: db_session, user: CurrentUser):
+    return await fetch_my_assignment_stats(session, user.user_id)
+
 
 @router.get("/users/{user_id}", response_model=list[TaskAssignmentRead])
 async def get_task_assignments(session: db_session, user_id: UUID):
@@ -82,8 +97,12 @@ async def post_reject_task_assignment(session: db_session, assignment_id: UUID):
 async def post_dispute_rejection(
     session: db_session,
     assignment_id: UUID,
+    user: CurrentUser,
     worker_reason: str = Body(..., embed=True),
 ):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if assignment.worker_id != user.user_id:
+        raise ForbiddenException("You can only dispute your own assignment")
     return await dispute_rejection(session, assignment_id, worker_reason)
 
 @router.post("/auditor_won_dispute/{assignment_id}", response_model=TaskAssignmentRead)

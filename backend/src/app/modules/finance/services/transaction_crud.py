@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.exceptions import (
     TransactionNotFoundException,
@@ -54,7 +54,11 @@ async def fetch_user_transactions(session: AsyncSession, owner_id: UUID):
     if not user.wallet:
         raise WalletNotFoundException()
 
-    result = await session.exec(select(Transaction).where(Transaction.wallet_id == user.wallet.user_id))
+    result = await session.exec(
+        select(Transaction)
+        .where(Transaction.wallet_id == user.wallet.user_id)
+        .order_by(col(Transaction.created_at).desc())
+    )
     return result.all()
 
 async def fetch_all_transactions_admin(session: AsyncSession):

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 
@@ -26,7 +26,7 @@ class PaymentOperation(SQLModel, table=True):
     provider: str = Field(default="manual", max_length=50)
     provider_reference: str | None = Field(default=None, unique=True, index=True)
     idempotency_key: str | None = Field(default=None, unique=True, index=True)
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     completed_at: datetime | None = Field(default=None)
 
 
@@ -45,6 +45,10 @@ class PaymentOperationRead(SQLModel):
     provider_reference: str | None
     created_at: datetime
     completed_at: datetime | None
+
+
+class PaymentOperationAdminRead(PaymentOperationRead):
+    username: str
 
 
 class PaymentOperationComplete(SQLModel):

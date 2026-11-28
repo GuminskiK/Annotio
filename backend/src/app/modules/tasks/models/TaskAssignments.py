@@ -50,3 +50,25 @@ class TaskAssignmentRead(TaskAssignmentBase):
     submitted_at: datetime | None
     rejected_at: datetime | None
     quality_processed_at: datetime | None
+
+
+class AssignmentHistoryRead(SQLModel):
+    id: uuid.UUID
+    task_id: uuid.UUID
+    status: TaskAssignmentStatus
+    expires_at: datetime
+    reserved_at: datetime
+    submitted_at: datetime | None
+    rejected_at: datetime | None
+    dispute_id: uuid.UUID | None
+    dispute_status: str | None
+    dispute_reason: str | None
+
+
+class AssignmentStats(SQLModel):
+    total: int
+    active: int
+    completed: int
+    disputed: int
+    rejected: int
+    expired: int

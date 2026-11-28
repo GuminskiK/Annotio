@@ -1,4 +1,5 @@
 export interface User{
+    id: string;
     username: string;
   roles?: ("client" | "worker" | "auditor" | string)[];
     is_superuser: boolean;

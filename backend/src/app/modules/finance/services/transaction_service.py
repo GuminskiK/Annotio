@@ -71,6 +71,7 @@ async def record_withdrawal(
     reference_id: UUID | None = None,
     description: str | None = None,
     commit: bool = True,
+    approved_over_limit: bool = False,
 ) -> Transaction:
     """Debit a wallet after a trusted payment confirmation."""
     amount = _validate_amount(amount)
@@ -91,8 +92,10 @@ async def record_withdrawal(
     if wallet.available_balance < amount:
         raise BadRequestException("Insufficient available balance")
 
-    if amount > Decimal(str(settings.MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL)):
-        # TODO: Implement approval workflow for withdrawals exceeding the limit.
+    if (
+        amount > Decimal(str(settings.MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL))
+        and not approved_over_limit
+    ):
         raise BadRequestException("Withdrawal amount exceeds the maximum allowed without approval")
 
     wallet.available_balance -= amount

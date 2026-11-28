@@ -33,6 +33,9 @@ import MyTasksPage from './pages/tasks/MyTasksPage.tsx';
 import TaskDetailsPage from './pages/tasks/TaskDetailsPage.tsx';
 import AdminMonitoring from './pages/dashboard/Admin/AdminMonitoring.tsx';
 import AdminRanking from './pages/dashboard/Admin/AdminRanking.tsx';
+import WalletPage from './pages/finance/WalletPage.tsx';
+import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
+import AdminPaymentOperations from './pages/dashboard/Admin/AdminPaymentOperations.tsx';
 const App = () => {
   return (
     <AuthProvider>
@@ -59,6 +62,8 @@ const App = () => {
             <Route path="/my-tasks" element={<MyTasksPage />} />
             <Route path="/tasks/:taskId/details" element={<TaskDetailsPage />} />
             <Route path="/notifications" element={<NotificationInbox />} />
+            <Route path="/wallet" element={<WalletPage />} />
+            <Route path="/assignments" element={<AssignmentsPage />} />
 
             <Route path="/profile" element={<Profile />}>
               <Route index element={<Navigate to="settings" replace />} />
@@ -79,6 +84,7 @@ const App = () => {
               <Route path="notifications" element={<AdminNotifications />} />
               <Route path="monitoring" element={<AdminMonitoring />} />
               <Route path="ranking" element={<AdminRanking />} />
+              <Route path="payment-operations" element={<AdminPaymentOperations />} />
             </Route>
 
             <Route path="/user" element={<UserProfile />}>

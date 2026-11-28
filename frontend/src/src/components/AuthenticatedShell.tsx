@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, ListTodo, LogOut, ShieldAlert, User, BriefcaseBusiness } from "lucide-react";
+import { Bell, ListTodo, LogOut, ShieldAlert, User, BriefcaseBusiness, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { getUnreadNotificationCount } from "@/api/notifications";
@@ -68,10 +68,12 @@ export default function AuthenticatedShell() {
               {availableModes.map((mode) => <option key={mode} value={mode}>{mode === "worker" ? "Worker" : mode === "auditor" ? "Auditor" : "Requester"}</option>)}
             </select>
             {viewMode === "worker" && <Button variant={onTasks ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/tasks")}><ListTodo className="mr-2 h-4 w-4" />Zadania</Button>}
+            {viewMode !== "requester" && <Button variant={location.pathname === "/assignments" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/assignments")}><ListTodo className="mr-2 h-4 w-4" />Assignmenty</Button>}
             {viewMode === "requester" && <>
               <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns/mine")}><BriefcaseBusiness className="mr-2 h-4 w-4" />Moje kampanie</Button>
               <Button variant="ghost" size="sm" onClick={() => navigate("/my-tasks")}><ListTodo className="mr-2 h-4 w-4" />Moje taski</Button>
             </>}
+            <Button variant={location.pathname === "/wallet" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/wallet")}><WalletCards className="mr-2 h-4 w-4" />Portfel</Button>
             {isAdmin && <Button variant="ghost" size="sm" onClick={() => navigate("/admin")}><ShieldAlert className="mr-2 h-4 w-4" />Admin</Button>}
             <Button
               variant="ghost"

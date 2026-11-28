@@ -163,3 +163,44 @@ async def test_flow(
     resp = requester_client.get(f"/stats/task/{task['id']}")
     assert resp.status_code == 200
     stats_data = resp.json()
+
+    assignment = TaskAssignment(
+        task_id=UUID(task["id"]),
+        worker_id=user.id,
+        status=TaskAssignmentStatus.REJECTED_PENDING,
+    )
+    db_session.add(assignment)
+    await db_session.commit()
+    await db_session.refresh(assignment)
+
+    forbidden_dispute = requester_client.post(
+        f"/task_assignments/dispute/{assignment.id}",
+        json={"worker_reason": "Nie jestem właścicielem tego assignmentu"},
+    )
+    assert forbidden_dispute.status_code == 403
+
+    dispute_response = authenticated_client.post(
+        f"/task_assignments/dispute/{assignment.id}",
+        json={"worker_reason": "Proszę o ponowne sprawdzenie wyniku"},
+    )
+    assert dispute_response.status_code == 200
+    assert dispute_response.json()["status"] == "DISPUTED"
+
+    history_response = authenticated_client.get("/task_assignments/mine")
+    assert history_response.status_code == 200
+    history = history_response.json()
+    disputed_history = next(item for item in history if item["id"] == str(assignment.id))
+    assert disputed_history["dispute_status"] == "OPEN"
+    assert disputed_history["dispute_reason"] == "Proszę o ponowne sprawdzenie wyniku"
+    assert "token" not in disputed_history
+
+    stats_response = authenticated_client.get("/task_assignments/mine/stats")
+    assert stats_response.status_code == 200
+    assert stats_response.json() == {
+        "total": 2,
+        "active": 1,
+        "completed": 1,
+        "disputed": 1,
+        "rejected": 0,
+        "expired": 0,
+    }

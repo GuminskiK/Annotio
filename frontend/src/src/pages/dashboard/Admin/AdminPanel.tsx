@@ -69,6 +69,12 @@ export default function AdminPanel() {
                         >
                             Monitoring
                         </Button>
+                        <Button
+                            variant={isActive('payment-operations') ? 'default' : 'outline'}
+                            onClick={() => navigate('/admin/payment-operations')}
+                        >
+                            Operacje płatnicze
+                        </Button>
                     </CardContent>
                 </Card>
             </div>
