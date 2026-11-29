@@ -44,12 +44,17 @@ async def create_campaign(session: AsyncSession, campaign: CampaignCreate, user_
     return db_campaign
 
 
-async def fetch_campaign_by_id(session: AsyncSession, campaign_id: UUID):
+async def fetch_campaign_by_id(
+    session: AsyncSession,
+    campaign_id: UUID,
+    user_id: UUID,
+    is_admin: bool = False,
+):
 
     result = await session.exec(select(Campaign).where(Campaign.id == campaign_id))
     campaign = result.one_or_none()
 
-    if not campaign:
+    if not campaign or (campaign.client_id != user_id and not is_admin):
         raise CampaignNotFoundException()
 
     return campaign

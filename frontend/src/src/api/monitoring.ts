@@ -24,6 +24,32 @@ export type HealthCheck = {
   };
 };
 
+export type PrivacyMonitoring = {
+  task_retention_days: number;
+  account_anonymization_delay_days: number;
+  pending_account_anonymizations: number;
+  pending_campaign_retention: number;
+  recent_runs: {
+    id: string;
+    job_name: string;
+    status: string;
+    started_at: string;
+    completed_at: string | null;
+    processed_count: number;
+    error_type: string | null;
+  }[];
+  recent_file_accesses: {
+    file_id: string;
+    user_id: string | null;
+    timestamp: string;
+  }[];
+};
+
+export async function getPrivacyMonitoring(): Promise<PrivacyMonitoring> {
+  const response = await api.get<PrivacyMonitoring>("/api/privacy");
+  return response.data;
+}
+
 export async function getHealthCheck(): Promise<HealthCheck> {
   const response = await api.get<HealthCheck>("/api/health");
   return response.data;

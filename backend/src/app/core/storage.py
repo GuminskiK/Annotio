@@ -75,5 +75,14 @@ class ObjectStorage:
         )
         return data, content_type
 
+    async def delete(self, object_name: str) -> None:
+        await self.ensure_bucket()
+        await asyncio.to_thread(self.client.remove_object, self.bucket, object_name)
+        logger.info(
+            "object_storage_deleted",
+            bucket=self.bucket,
+            object_name=object_name,
+        )
+
 
 object_storage = ObjectStorage()

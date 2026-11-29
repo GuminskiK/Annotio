@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 import asyncio
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from src.app.core.config import settings
@@ -18,6 +20,7 @@ from src.app.modules.tasks.routers import task_assignments, tasks, stats, export
 from src.app.modules.audit.routers import ranking
 from src.app.modules.notifications.routers import notifications
 from src.app.modules.monitoring.routers import docker
+from src.app.modules.monitoring.routers import privacy
 
 setup_logging(json_logs=False, log_level="INFO")  # SET json_logs=True for Sentry/Loki!
 main_logger = get_logger(__name__)
@@ -25,6 +28,7 @@ main_logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from src.app.modules.audit.services.quality_worker import quality_worker
+    from src.app.modules.monitoring.services.privacy_worker import privacy_worker
 
     import json
 
@@ -44,13 +48,20 @@ async def lifespan(app: FastAPI):
 
         for user in users_with_keys:
             for api_key in user.api_keys or []:
+                if user.is_blocked or user.is_anonymized or not user.is_activated:
+                    await db_deps.get_redis().delete(f"apikey:{api_key.hashed_key}")
+                    continue
                 await db_deps.get_redis().set(
                     f"apikey:{api_key.hashed_key}",
                     json.dumps({
                         "id": str(api_key.user_id),
+                        "session_id": f"api-key:{api_key.id}",
                         "username": user.username,
                         "roles": [getattr(role, "value", role) for role in user.roles],
                         "is_superuser": user.is_superuser,
+                        "is_totp_enabled": user.is_totp_enabled,
+                        "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
+                        "is_blocked": user.is_blocked,
                     }),
                 )
 
@@ -75,19 +86,65 @@ async def lifespan(app: FastAPI):
             await session.commit()
             main_logger.info("initial_admin_created", username=admin_user.username)
 
-    app.state.quality_worker_task = asyncio.create_task(quality_worker())
-    main_logger.info("application_started", quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS)
+    quality_worker_task = asyncio.create_task(quality_worker())
+    privacy_worker_task = asyncio.create_task(privacy_worker())
+    app.state.quality_worker_task = quality_worker_task
+    app.state.privacy_worker_task = privacy_worker_task
+    main_logger.info(
+        "application_started",
+        quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS,
+        privacy_worker_interval_seconds=settings.PRIVACY_WORKER_INTERVAL_SECONDS,
+    )
 
     try:
         yield
     finally:
-        app.state.quality_worker_task.cancel()
+        quality_worker_task.cancel()
+        privacy_worker_task.cancel()
+        await asyncio.gather(
+            quality_worker_task,
+            privacy_worker_task,
+            return_exceptions=True,
+        )
         main_logger.info("application_shutdown")
 
 app = FastAPI(
     lifespan=lifespan,     
     title=settings.APP_NAME,
     root_path="/api")
+
+@app.middleware("http")
+async def apply_security_headers_and_check_origin(request: Request, call_next):
+    unsafe_methods = {"POST", "PUT", "PATCH", "DELETE"}
+    session_cookie = request.cookies.get(settings.SESSION_COOKIE_NAME)
+    if request.method in unsafe_methods and session_cookie:
+        origin = request.headers.get("origin")
+        referer = request.headers.get("referer")
+        if origin is None and referer:
+            parsed_referer = urlsplit(referer)
+            origin = f"{parsed_referer.scheme}://{parsed_referer.netloc}"
+
+        fetch_site = request.headers.get("sec-fetch-site")
+        origin_is_untrusted = (
+            origin is not None
+            and origin.rstrip("/") not in settings.allowed_origins
+        )
+        origin_is_missing_for_cross_site = (
+            origin is None and fetch_site in {"cross-site", "same-site"}
+        )
+        if origin_is_untrusted or origin_is_missing_for_cross_site:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Untrusted request origin"},
+            )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if settings.SESSION_SECURE:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, custom_rate_limit_handler)
@@ -111,20 +168,23 @@ app.include_router(export.router)
 app.include_router(ranking.router)
 app.include_router(notifications.router)
 app.include_router(docker.router)
-
-origins = [
-    "http://localhost.tiangolo.com",
-    "https://localhost.tiangolo.com",
-    "http://localhost",
-    "http://localhost:8080",
-]
+app.include_router(privacy.router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Accept",
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "Origin",
+        "X-API-Key",
+        "X-Request-ID",
+        "X-Requested-With",
+    ],
 )
 
 @app.get("/")

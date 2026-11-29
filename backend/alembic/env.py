@@ -22,6 +22,7 @@ MODEL_MODULES = (
     "src.app.modules.finance.models.Transaction",
     "src.app.modules.finance.models.Wallet",
     "src.app.modules.monitoring.models.AccessLog",
+    "src.app.modules.monitoring.models.Privacy",
     "src.app.modules.notifications.models.Notifications",
     "src.app.modules.tasks.models.ResourceFile",
     "src.app.modules.tasks.models.TaskAssignments",

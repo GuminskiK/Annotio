@@ -179,7 +179,8 @@ async def pay_worker_for_task_assignment(
     if not assignment:
         raise TaskAssignmentNotFoundException()
 
-
+    if assignment.task_id is None or assignment.worker_id is None:
+        raise TaskNotFoundException()
 
     task = await session.exec(
         select(Task).where(Task.id == assignment.task_id)

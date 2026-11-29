@@ -1,6 +1,8 @@
 from decimal import Decimal
 from typing import Literal
+from urllib.parse import urlsplit
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,14 +19,18 @@ class Settings(BaseSettings):
     SESSION_REMEMBER_TTL: int = 60 * 60 * 24 * 30  # 30 days
     SESSION_SAME_SITE: Literal['lax', 'strict', 'none'] = "lax"
     SESSION_HTTP_ONLY: bool = True
-    SESSION_SECURE: bool = False
+    SESSION_SECURE: bool = True
 
     MAIL_USERNAME: str | None = None
     MAIL_PASSWORD: str | None = None
     MAIL_FROM: str = "noreply@localhost.com"
     MAIL_PORT: int = 1025
     MAIL_SERVER: str = "localhost"
+    MAIL_STARTTLS: bool = True
+    MAIL_SSL_TLS: bool = False
+    MAIL_VALIDATE_CERTS: bool = True
     FRONTEND_URL: str = "http://localhost:3000"
+    CORS_ORIGINS: str = "http://localhost,http://localhost:3000,https://localhost,https://localhost:3000,http://localhost:8080"
 
     DATABASE_URL: str = "sqlite+aiosqlite:///./test.db"
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -55,6 +61,28 @@ class Settings(BaseSettings):
     AUTO_ACCEPT_DELAY_HOURS: int = 48
     REJECTION_APPEAL_HOURS: int = 48
     QUALITY_WORKER_INTERVAL_SECONDS: int = 60
+    TASK_RETENTION_DAYS: int = Field(default=30, ge=0)
+    ACCOUNT_ANONYMIZATION_DELAY_DAYS: int = Field(default=7, ge=0)
+    PRIVACY_WORKER_INTERVAL_SECONDS: int = Field(default=3600, gt=0)
+    PRIVACY_JOB_LOG_RETENTION_DAYS: int = Field(default=90, gt=0)
+
+    @field_validator("CORS_ORIGINS")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        origins = [origin.strip() for origin in value.split(",") if origin.strip()]
+        if "*" in origins:
+            raise ValueError("CORS_ORIGINS must contain explicit origins, not '*'.")
+        return value
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        origins = [origin.strip().rstrip("/") for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        frontend = urlsplit(self.FRONTEND_URL)
+        if frontend.scheme and frontend.netloc:
+            frontend_origin = f"{frontend.scheme}://{frontend.netloc}".rstrip("/")
+            if frontend_origin not in origins:
+                origins.append(frontend_origin)
+        return origins
 
     model_config = SettingsConfigDict(
         env_file=".env",

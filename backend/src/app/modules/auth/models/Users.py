@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
@@ -56,6 +57,9 @@ class User(UserBase, table=True):
     is_totp_enabled: bool = Field(default=False)
 
     avatar_url: str | None = Field(default=None)
+    deletion_requested_at: datetime | None = Field(default=None, index=True)
+    anonymized_at: datetime | None = Field(default=None)
+    is_anonymized: bool = Field(default=False)
 
     backup_codes: list["BackupCode"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
     api_keys: list["APIKey"] = Relationship(back_populates="owner")

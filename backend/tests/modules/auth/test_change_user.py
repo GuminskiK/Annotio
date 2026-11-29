@@ -10,7 +10,7 @@ from src.app.modules.auth.services.users_service import change_password, send_ch
 NEW_PASSWORD = "NewTestPassword123!"
 
 @pytest.mark.asyncio
-async def test_change_password(client, user, db_session, mailpit):
+async def test_change_password(client, user, db_session, mailpit, fake_redis):
 
     background_tasks = BackgroundTasks()
     await send_change_password_mail(db_session, str(user.email), background_tasks)
@@ -26,7 +26,7 @@ async def test_change_password(client, user, db_session, mailpit):
 
     activation_token = match.group(1)
 
-    await change_password(db_session, activation_token, NEW_PASSWORD)
+    await change_password(db_session, fake_redis, activation_token, NEW_PASSWORD)
 
     result = await db_session.exec(
         select(User).where(User.username == TEST_USER_USERNAME)

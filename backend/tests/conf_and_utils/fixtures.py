@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator, Callable
 from decimal import Decimal
 
@@ -8,11 +9,13 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.rate_limiting import limiter
 from src.app.deps.dbs import db_deps
 from src.app.deps.users import auth_dependency
+from src.app.modules.audit.services import quality_worker as quality_worker_module
 from src.app.main import app
 from src.app.modules.auth.models.Users import User
 from src.app.modules.finance.models.PaymentOperation import PaymentOperation, PaymentOperationType
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.monitoring.services import privacy_worker as privacy_worker_module
 from tests.conf_and_utils.FakeServices import FakeAsyncRedis, FakeMailpit, FakeObjectStorage
 from tests.conf_and_utils.sql_lite import TestingSessionLocal, engine
 
@@ -25,7 +28,14 @@ def client_factory(
     fake_redis: FakeAsyncRedis,
     mailpit: FakeMailpit,
     localstack: FakeObjectStorage,
+    monkeypatch: pytest.MonkeyPatch,
 ):
+    async def idle_worker() -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(quality_worker_module, "quality_worker", idle_worker)
+    monkeypatch.setattr(privacy_worker_module, "privacy_worker", idle_worker)
+
     async def override_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
@@ -46,7 +56,7 @@ def client_factory(
     clients: list[TestClient] = []
 
     def factory() -> TestClient:
-        test_client = TestClient(app)
+        test_client = TestClient(app, base_url="https://testserver")
         test_client.__enter__()
         clients.append(test_client)
         return test_client

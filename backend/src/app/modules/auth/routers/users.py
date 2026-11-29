@@ -65,10 +65,11 @@ async def forgot_password(
 @router.patch("/change_password/{password_change_token}")
 async def patch_password(
     session: db_session,
+    redis: redis_client,
     password_change_token: str,
     payload: NewPasswordModel,
 ):
-    await change_password(session, password_change_token, payload.plain_password)
+    await change_password(session, redis, password_change_token, payload.plain_password)
     return {"message": "Password has been successfully changed."}
 
 @router.get("/{user_id}", response_model=UserRead)
@@ -132,16 +133,16 @@ async def patch_user_access(
     return await update_user_access(redis, session, current_user.user_id, access)
 
 @router.delete("/me", response_model=UserRead)
-async def delete_user(session: db_session, user: CurrentUser):
+async def delete_user(session: db_session, redis: redis_client, user: CurrentUser):
 
-    return await remove_user(session, user.user_id)
+    return await remove_user(redis, session, user.user_id)
 
 @router.delete("/{user_id}", response_model=UserRead)
 async def delete_user_admin(
-    session: db_session, user_id: UUID, admin: AdminUser
+    session: db_session, redis: redis_client, user_id: UUID, admin: AdminUser
 ):
 
-    return await remove_user(session, user_id)
+    return await remove_user(redis, session, user_id)
 
 @router.post("/me/avatar")
 async def upload_avatar_route(

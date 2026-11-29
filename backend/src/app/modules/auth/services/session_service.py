@@ -39,6 +39,7 @@ async def createSession(
         roles=user.roles,
         is_superuser=user.is_superuser,
         is_totp_enabled=user.is_totp_enabled,
+        is_blocked=user.is_blocked,
         remember_me=remember_me,
 
         avatar_url="/api/users/me/avatar" if user.avatar_url else None
@@ -121,5 +122,9 @@ async def deleteSession(
     redis: redis.Redis,
     session_id: str
 ) -> None:
+    session_raw = await redis.get(f"session:{session_id}")
+    if session_raw:
+        session_data = SessionData(**json.loads(session_raw))
+        await redis.srem(f"user_session:{session_data.user_id}", session_id)
     await redis.delete(f"session:{session_id}")
 

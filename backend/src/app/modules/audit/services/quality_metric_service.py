@@ -61,7 +61,7 @@ async def update_quality_metric_for_assignment(
     assignment: TaskAssignment,
     final_status: TaskAssignmentStatus,
 ) -> QualityMetric | None:
-    if assignment.quality_processed_at is not None:
+    if assignment.quality_processed_at is not None or assignment.worker_id is None:
         return None
 
     metric = await update_quality_metric(session, assignment.worker_id, final_status)

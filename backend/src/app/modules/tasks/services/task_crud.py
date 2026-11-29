@@ -158,6 +158,8 @@ async def list_tasks(
     owner_id: UUID | None = None,
     campaign_id: UUID | None = None,
     available_only: bool = False,
+    viewer_id: UUID | None = None,
+    is_admin: bool = False,
 ) -> TaskPage:
     filters = []
     if reward_min is not None:
@@ -176,6 +178,16 @@ async def list_tasks(
         filters.append(Task.owner_id == owner_id)
     if campaign_id is not None:
         filters.append(Task.campaign_id == campaign_id)
+    if not is_admin:
+        if viewer_id is None:
+            filters.append(Campaign.status == CampaignStatus.ACTIVE)
+        else:
+            filters.append(
+                or_(
+                    Campaign.client_id == viewer_id,
+                    Campaign.status == CampaignStatus.ACTIVE,
+                )
+            )
     if available_only:
         filters.extend(
             [
@@ -199,12 +211,11 @@ async def list_tasks(
             ]
         )
 
-    count_query = select(func.count()).select_from(Task)
-    if available_only:
-        count_query = count_query.join(
-            Campaign,
-            col(Campaign.id) == col(Task.campaign_id),
-        )
+    count_query = (
+        select(func.count())
+        .select_from(Task)
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+    )
     count_result = await session.exec(count_query.where(*filters))
     total = count_result.one()
 

@@ -8,6 +8,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.exceptions import (
     ApiKeyNotFoundException,
+    ForbiddenException,
     UserNotFoundException,
 )
 from src.app.core.logger import get_logger
@@ -33,6 +34,8 @@ async def generate_api_key_for_user(
     if not user:
         logger.warning("api_key_generation_failed_user_not_found", user_id=user_id)
         raise UserNotFoundException()
+    if user.is_blocked or user.is_anonymized or not user.is_activated:
+        raise ForbiddenException("This account cannot create API keys")
     apikey = APIKey(
         name=name, hashed_key=hashed, key_hint=hashed[:4] + hashed[-4:], user_id=user_id
     )
@@ -43,9 +46,13 @@ async def generate_api_key_for_user(
         f"apikey:{hashed}",
         json.dumps({
             "id": str(user.id),
+            "session_id": f"api-key:{apikey.id}",
             "username": user.username,
             "roles": [getattr(role, "value", role) for role in user.roles],
             "is_superuser": user.is_superuser,
+            "is_totp_enabled": user.is_totp_enabled,
+            "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
+            "is_blocked": user.is_blocked,
         }),
     )
 

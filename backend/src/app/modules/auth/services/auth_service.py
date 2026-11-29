@@ -17,6 +17,7 @@ from src.app.core.exceptions import (
 )
 from src.app.core.logger import get_logger
 from src.app.modules.auth.services.session_service import createSession
+from src.app.modules.auth.services.session_service import deleteSession
 from src.app.modules.auth.utils.auth_utils import verify_password
 from src.app.modules.auth.utils.users_utils import get_user_by_id, get_user_by_username
 
@@ -150,7 +151,7 @@ async def login_mfa(
 async def logout(request: Request, response: Response, redis: redis.Redis):
     session_id = request.cookies.get(settings.SESSION_COOKIE_NAME)
     if session_id:
-        await redis.delete(f"session:{session_id}")
+        await deleteSession(redis, session_id)
     response.delete_cookie(settings.SESSION_COOKIE_NAME)
 
     logger.info("user_logged_out", session_id=str(session_id))

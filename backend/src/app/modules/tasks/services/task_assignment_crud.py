@@ -49,7 +49,7 @@ async def fetch_my_assignment_history(
             Dispute,
             col(Dispute.assignment_id) == col(TaskAssignment.id),
         )
-        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .outerjoin(Task, col(Task.id) == col(TaskAssignment.task_id))
         .where(TaskAssignment.worker_id == worker_id)
         .order_by(col(TaskAssignment.reserved_at).desc())
     )
@@ -57,7 +57,11 @@ async def fetch_my_assignment_history(
         AssignmentHistoryRead(
             id=assignment.id,
             task_id=assignment.task_id,
-            task_title=str(task.data_json.get("instruction") or "Task bez tytułu"),
+            task_title=(
+                assignment.task_title
+                or (str(task.data_json.get("instruction")) if task is not None else None)
+                or "Task bez tytułu"
+            ),
             status=assignment.status,
             expires_at=assignment.expires_at,
             reserved_at=assignment.reserved_at,

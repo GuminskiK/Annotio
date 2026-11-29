@@ -6,9 +6,11 @@ import {
   getContainers,
   getContainerStats,
   getHealthCheck,
+  getPrivacyMonitoring,
   type ContainerInfo,
   type ContainerStats,
   type HealthCheck,
+  type PrivacyMonitoring,
 } from "@/api/monitoring";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +38,21 @@ export default function AdminMonitoring() {
   const [healthCheck, setHealthCheck] = useState<HealthCheck | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState("");
+  const [privacyMonitoring, setPrivacyMonitoring] = useState<PrivacyMonitoring | null>(null);
+  const [privacyLoading, setPrivacyLoading] = useState(false);
+  const [privacyError, setPrivacyError] = useState("");
+
+  const loadPrivacyMonitoring = useCallback(async () => {
+    setPrivacyLoading(true);
+    setPrivacyError("");
+    try {
+      setPrivacyMonitoring(await getPrivacyMonitoring());
+    } catch {
+      setPrivacyError("Nie udało się pobrać statusu retencji i anonimizacji.");
+    } finally {
+      setPrivacyLoading(false);
+    }
+  }, []);
 
   const loadAggregateStats = useCallback(async (items: ContainerInfo[]) => {
     const runningContainers = items.filter((container) => container.state.toLowerCase() === "running");
@@ -116,6 +133,10 @@ export default function AdminMonitoring() {
   }, [loadContainers]);
 
   useEffect(() => {
+    void loadPrivacyMonitoring();
+  }, [loadPrivacyMonitoring]);
+
+  useEffect(() => {
     if (selected) void loadDetails(selected);
     else {
       setStats(null);
@@ -144,6 +165,7 @@ export default function AdminMonitoring() {
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {healthError && <p role="alert" className="text-sm text-destructive">{healthError}</p>}
+      {privacyError && <p role="alert" className="text-sm text-destructive">{privacyError}</p>}
       {(healthCheck || aggregateStats) && (
         <div className="grid gap-3 md:grid-cols-2">
           {healthCheck && (
@@ -173,6 +195,55 @@ export default function AdminMonitoring() {
           )}
         </div>
       )}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle className="text-base">Retencja i anonimizacja</CardTitle>
+          <Button variant="outline" size="sm" onClick={() => void loadPrivacyMonitoring()} disabled={privacyLoading}>
+            <RefreshCw className="mr-2 h-4 w-4" />
+            {privacyLoading ? "Odświeżanie..." : "Odśwież"}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {privacyMonitoring ? (
+            <>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <p>Retencja tasków: {privacyMonitoring.task_retention_days} dni</p>
+                <p>Opóźnienie anonimizacji konta: {privacyMonitoring.account_anonymization_delay_days} dni</p>
+                <p>Oczekujące anonimizacje: {privacyMonitoring.pending_account_anonymizations}</p>
+                <p>Kampanie oczekujące na retencję: {privacyMonitoring.pending_campaign_retention}</p>
+              </div>
+              <div className="max-h-40 space-y-1 overflow-y-auto border-t pt-2">
+                <p className="font-medium">Ostatnie uruchomienia</p>
+                {privacyMonitoring.recent_runs.length === 0 ? (
+                  <p className="text-muted-foreground">Worker jeszcze nie zapisał uruchomień.</p>
+                ) : privacyMonitoring.recent_runs.map((run) => (
+                  <p key={run.id} className="flex flex-wrap justify-between gap-2">
+                    <span>{run.job_name} — {run.status}{run.error_type ? ` (${run.error_type})` : ""}</span>
+                    <span className="text-muted-foreground">
+                      {new Date(run.started_at).toLocaleString()} · {run.processed_count} zmian
+                    </span>
+                  </p>
+                ))}
+              </div>
+              <div className="max-h-32 space-y-1 overflow-y-auto border-t pt-2">
+                <p className="font-medium">Ostatnie odczyty plików</p>
+                {privacyMonitoring.recent_file_accesses.length === 0 ? (
+                  <p className="text-muted-foreground">Brak zarejestrowanych odczytów.</p>
+                ) : privacyMonitoring.recent_file_accesses.map((access, index) => (
+                  <p key={`${access.file_id}-${access.timestamp}-${index}`} className="flex flex-wrap justify-between gap-2">
+                    <span className="font-mono text-xs">{access.file_id} · {access.user_id ?? "konto zanonimizowane"}</span>
+                    <span className="text-muted-foreground">{new Date(access.timestamp).toLocaleString()}</span>
+                  </p>
+                ))}
+              </div>
+            </>
+          ) : privacyLoading ? (
+            <p className="text-muted-foreground">Pobieranie statusu zadań prywatności...</p>
+          ) : (
+            <p className="text-muted-foreground">Brak danych monitorowania.</p>
+          )}
+        </CardContent>
+      </Card>
       {loading ? (
         <p className="text-muted-foreground">Pobieranie kontenerów...</p>
       ) : containers.length === 0 ? (

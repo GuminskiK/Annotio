@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import redis.asyncio as redis
@@ -10,6 +10,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.config import settings
 from src.app.core.exceptions import (
     EmailTakenException,
+    ForbiddenException,
     InvalidTokenException,
     NoFileException,
     NoFileNameException,
@@ -154,8 +155,7 @@ async def update_user(
         for id in session_ids:
             await updateSession( redis, id, {"username": user.username})
     else:
-        for id in session_ids:
-            await deleteSession(redis, id)
+        await _revoke_user_access(session, redis, user)
             
     logger.info("user_updated_succesfully", user_id=user.id)
     
@@ -274,18 +274,43 @@ async def update_user_access(
     return user
     
 
-async def remove_user(session: AsyncSession, user_id: UUID):
+async def _revoke_user_access(
+    session: AsyncSession,
+    redis_client: redis.Redis,
+    user: User,
+) -> None:
+    for session_id in await getSessionsByUserId(redis_client, user.id):
+        await deleteSession(redis_client, session_id)
+
+    result = await session.exec(select(APIKey).where(APIKey.user_id == user.id))
+    for api_key in result.all():
+        await redis_client.delete(f"apikey:{api_key.hashed_key}")
+        await session.delete(api_key)
+    await session.commit()
+
+
+async def remove_user(
+    redis_client: redis.Redis,
+    session: AsyncSession,
+    user_id: UUID,
+):
     user = await get_user_by_id(session, user_id)
     if not user:
         logger.warning("user_remove_failed_not_found", user_id=user_id)
         raise UserNotFoundException()
-    
-    await session.delete(user)
+    if user.is_superuser:
+        raise ForbiddenException("Superuser accounts cannot be deleted")
+
+    if user.deletion_requested_at is None:
+        user.deletion_requested_at = datetime.now(timezone.utc)
+    user.is_blocked = True
+    session.add(user)
     await session.commit()
+    await _revoke_user_access(session, redis_client, user)
 
-    logger.info("user_removed_succesfully", user_id=user.id)
+    logger.info("user_deletion_requested", user_id=str(user.id))
 
-    return {"message": "User removed successfully"}
+    return user
 
 async def change_account_status(session: db_session, activate_token:str):
 
@@ -312,6 +337,8 @@ async def change_account_status(session: db_session, activate_token:str):
     if not user:
         logger.warning("user_not_found")
         raise UserNotFoundException()
+    if user.deletion_requested_at is not None or user.is_anonymized:
+        raise InvalidTokenException()
 
     user.is_activated = True
     session.add(user)
@@ -326,7 +353,7 @@ async def send_change_password_mail(session: db_session, email: str, background_
 
     user = await get_user_by_email(session, email)
     
-    if not user:
+    if not user or user.is_blocked or user.is_anonymized:
         logger.info("password_change_requested_for_unknown_email", email=email)
         return {"message": "If an account with that email exists, a password reset link has been sent."}
 
@@ -344,7 +371,12 @@ async def send_change_password_mail(session: db_session, email: str, background_
 
     return {"message": "success"}
 
-async def change_password(session: db_session, password_change_token: str, plain_password: str):
+async def change_password(
+    session: db_session,
+    redis_client: redis.Redis,
+    password_change_token: str,
+    plain_password: str,
+):
 
     try:
         payload = decode_token(password_change_token)
@@ -370,6 +402,8 @@ async def change_password(session: db_session, password_change_token: str, plain
     if not user:
         logger.warning("user_not_found")
         raise UserNotFoundException()
+    if user.is_blocked or user.deletion_requested_at is not None:
+        raise InvalidTokenException()
 
     hashed = get_password_hash(plain_password)
     user.hashed_password = hashed
@@ -377,6 +411,7 @@ async def change_password(session: db_session, password_change_token: str, plain
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    await _revoke_user_access(session, redis_client, user)
     
     logger.info("password_changed", user_id=str(user.id))
 
@@ -409,6 +444,7 @@ async def _sync_blocked_user_access(
                         "session_id": str(api_key.id),
                         "is_totp_enabled": user.is_totp_enabled,
                         "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
+                        "is_blocked": user.is_blocked,
                     }
                 ),
             )
@@ -457,6 +493,8 @@ async def set_user_blocked(
         if not user:
             logger.warning("user_unblock_failed_not_found", user_id=user_id)
             raise UserNotFoundException()
+        if user.deletion_requested_at is not None or user.is_anonymized:
+            raise ForbiddenException("An account pending deletion cannot be unblocked")
 
         user.is_blocked = False
         metric_result = await session.exec(

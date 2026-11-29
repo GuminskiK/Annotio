@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -33,6 +34,7 @@ class Campaign(CampaignBase, table = True):
     tasks: list["Task"] = Relationship(back_populates="campaign")
     status: CampaignStatus = Field(default=CampaignStatus.DRAFT)
     locked_budget: Decimal = Field(default=0, max_digits=12, decimal_places=2)
+    completed_at: datetime | None = Field(default=None, index=True)
 
 class CampaignCreate(CampaignBase):
     client_id: uuid.UUID | None = None

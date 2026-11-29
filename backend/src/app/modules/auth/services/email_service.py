@@ -5,6 +5,14 @@ from src.app.core.logger import get_logger
 
 logger = get_logger(__name__)
 
+local_mail_hosts = {"localhost", "127.0.0.1", "::1", "mailpit"}
+is_local_mail_server = settings.MAIL_SERVER.lower() in local_mail_hosts
+if not is_local_mail_server and (
+    not (settings.MAIL_STARTTLS or settings.MAIL_SSL_TLS)
+    or not settings.MAIL_VALIDATE_CERTS
+):
+    raise ValueError("Remote SMTP must use verified STARTTLS or implicit TLS")
+
 def plain_value(value):
     if isinstance(value, SecretStr):
         return value.get_secret_value()
@@ -22,10 +30,14 @@ conf = ConnectionConfig(
     MAIL_FROM=settings.MAIL_FROM,
     MAIL_PORT=settings.MAIL_PORT,
     MAIL_SERVER=settings.MAIL_SERVER,
-    MAIL_STARTTLS=False,
-    MAIL_SSL_TLS=False,
+    MAIL_STARTTLS=(
+        settings.MAIL_STARTTLS
+        and not settings.MAIL_SSL_TLS
+        and not is_local_mail_server
+    ),
+    MAIL_SSL_TLS=settings.MAIL_SSL_TLS,
     USE_CREDENTIALS=bool(settings.MAIL_USERNAME and settings.MAIL_PASSWORD),
-    VALIDATE_CERTS=False
+    VALIDATE_CERTS=settings.MAIL_VALIDATE_CERTS,
 )
 
 fm = FastMail(conf)

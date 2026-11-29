@@ -2,6 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
+from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
 from src.app.modules.campaigns.models.CampaignAuditor import (
@@ -71,7 +72,9 @@ async def post_campaign(session: db_session, user: CurrentUser, campaign: Campai
     return await create_campaign(session, campaign, user.user_id)
 
 @router.get("/users/{user_id}", response_model=list[CampaignRead])
-async def get_campaigns(session: db_session, user_id: UUID):
+async def get_campaigns(session: db_session, user: CurrentUser, user_id: UUID):
+    if user.user_id != user_id and not user.is_superuser:
+        raise ForbiddenException("You can only view your own campaigns")
     return await fetch_user_campaigns(session, user_id)
 
 @router.get("/mine", response_model=list[CampaignRead])
@@ -87,8 +90,13 @@ async def get_worker_campaign_view(
     return await fetch_worker_campaign_view(session, campaign_id)
 
 @router.get("/{campaign_id}", response_model=CampaignRead)
-async def get_campaign(session: db_session, campaign_id: UUID):
-    return await fetch_campaign_by_id(session, campaign_id)
+async def get_campaign(session: db_session, user: CurrentUser, campaign_id: UUID):
+    return await fetch_campaign_by_id(
+        session,
+        campaign_id,
+        user.user_id,
+        user.is_superuser,
+    )
 
 @router.patch("/{campaign_id}", response_model=CampaignRead)
 async def patch_campaign(session: db_session, user: CurrentUser, campaign_id: UUID, update: CampaignUpdate):

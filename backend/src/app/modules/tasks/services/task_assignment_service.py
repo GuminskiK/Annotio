@@ -89,6 +89,7 @@ async def reserve_task(
     assignment = TaskAssignment(
         task_id=task_id,
         worker_id=worker_id,
+        task_title=str(task.data_json.get("instruction") or "Task bez tytułu"),
         status=TaskAssignmentStatus.RESERVED,
         reserved_at=datetime.now(timezone.utc),
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=task.time_limit_minutes),

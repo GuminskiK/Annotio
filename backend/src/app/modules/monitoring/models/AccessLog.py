@@ -13,7 +13,7 @@ class Action(Enum):
 
 class AccessLogBase(SQLModel):
     file_id: uuid.UUID = Field(index=True)
-    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    user_id: uuid.UUID | None = Field(default=None, foreign_key="user.id", index=True)
     action: Action
 
 class AccessLog(AccessLogBase, table = True):

@@ -3,7 +3,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
@@ -41,20 +41,38 @@ class TaskAssignmentBase(SQLModel):
 
 class TaskAssignment(TaskAssignmentBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID | None = Field(default=None, foreign_key="task.id", index=True)
+    worker_id: uuid.UUID | None = Field(default=None, foreign_key="user.id", index=True)
+    task_title: str | None = Field(default=None)
     reserved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     token: str = Field(default_factory=lambda: hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest())
     submitted_at: datetime | None = None
     rejected_at: datetime | None = None
     quality_processed_at: datetime | None = None
-    task: "Task" = Relationship(back_populates="assignments")
-    worker: "User" = Relationship(back_populates="task_assignments")
+    task: Optional["Task"] = Relationship(back_populates="assignments")
+    worker: Optional["User"] = Relationship(back_populates="task_assignments")
 
 class TaskAssignmentCreate(TaskAssignmentBase):
     pass
 
 class TaskAssignmentRead(TaskAssignmentBase):
     id: uuid.UUID
+    task_id: uuid.UUID | None
+    worker_id: uuid.UUID | None
     token: str
+    reserved_at: datetime
+    submitted_at: datetime | None
+    rejected_at: datetime | None
+    quality_processed_at: datetime | None
+
+
+class TaskAssignmentSafeRead(SQLModel):
+    id: uuid.UUID
+    task_id: uuid.UUID | None
+    worker_id: uuid.UUID | None
+    task_title: str | None
+    status: TaskAssignmentStatus
+    expires_at: datetime
     reserved_at: datetime
     submitted_at: datetime | None
     rejected_at: datetime | None
@@ -63,7 +81,7 @@ class TaskAssignmentRead(TaskAssignmentBase):
 
 class AssignmentHistoryRead(SQLModel):
     id: uuid.UUID
-    task_id: uuid.UUID
+    task_id: uuid.UUID | None
     task_title: str
     status: TaskAssignmentStatus
     expires_at: datetime

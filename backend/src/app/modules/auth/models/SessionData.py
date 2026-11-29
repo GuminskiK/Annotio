@@ -16,6 +16,7 @@ class SessionData(BaseModel):
     roles: list[Role] = [Role.WORKER]
     is_superuser: bool = False
     is_totp_enabled: bool = False
+    is_blocked: bool = False
     remember_me: bool = False
     # is_banned: bool = False
 

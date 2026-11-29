@@ -100,6 +100,9 @@ class FakeObjectStorage:
     async def download(self, object_name: str) -> tuple[bytes, str]:
         return self.objects[object_name]
 
+    async def delete(self, object_name: str) -> None:
+        self.objects.pop(object_name, None)
+
 
 @pytest.fixture
 def fake_redis() -> FakeAsyncRedis:
@@ -119,6 +122,7 @@ def localstack(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStorage:
     monkeypatch.setattr(object_storage, "ensure_bucket", fake.ensure_bucket)
     monkeypatch.setattr(object_storage, "upload", fake.upload)
     monkeypatch.setattr(object_storage, "download", fake.download)
+    monkeypatch.setattr(object_storage, "delete", fake.delete)
     return fake
 
 

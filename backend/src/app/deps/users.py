@@ -1,19 +1,20 @@
 import hashlib
 import json
 from typing import Annotated
+from uuid import UUID
 
 import redis.asyncio as redis
-from src.app.deps.dbs import db_deps, redis_pure
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import APIKeyHeader
-from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlmodel import select
 from src.app.core.config import settings
-from src.app.core.exceptions import (
-    AdminNeededException,
-    NoSessionAndNoAPIKey,
-)
+from src.app.core.exceptions import AdminNeededException, NoSessionAndNoAPIKey
+from src.app.deps.dbs import db_deps, db_session, redis_pure
+from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.SessionData import SessionData
+from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.services.session_service import deleteSession
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -21,7 +22,7 @@ def _hash_api_key(api_key: str) -> str:
     return hashlib.sha256(api_key.encode()).hexdigest()
 
 class AuthDependency:
-    def __init__(self, session_cookie_name: str, session_ttl: int, redis: redis.Redis, db_session: AsyncSession):
+    def __init__(self, session_cookie_name: str, session_ttl: int, redis: redis.Redis):
         self.session_cookie_name = session_cookie_name
         self.SESSION_TTL = session_ttl
         self.redis = redis
@@ -30,7 +31,8 @@ class AuthDependency:
         self, 
         request: Request, 
         response: Response,
-        api_key: str | None = Depends(api_key_header)
+        db: db_session,
+        api_key: str | None = Depends(api_key_header),
     ) -> CurrentUserContext:
     
         session_id = request.cookies.get(self.session_cookie_name)
@@ -42,6 +44,20 @@ class AuthDependency:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesja wygasła lub nie istnieje")
             
             session_data = SessionData(**json.loads(session_raw))
+            if session_data.is_blocked:
+                await deleteSession(self.redis, session_id)
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Konto jest zablokowane",
+                )
+
+            user = await db.get(User, session_data.user_id)
+            if user is None or user.is_blocked or user.is_anonymized or not user.is_activated:
+                await deleteSession(self.redis, session_id)
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Konto jest zablokowane lub nieaktywne",
+                )
 
             session_ttl = (
                 settings.SESSION_REMEMBER_TTL
@@ -54,21 +70,21 @@ class AuthDependency:
                 key=self.session_cookie_name,
                 value=session_id,
                 max_age=session_ttl,
-                httponly=True,
-                secure=False,
-                samesite="lax"
+                httponly=settings.SESSION_HTTP_ONLY,
+                secure=settings.SESSION_SECURE,
+                samesite=settings.SESSION_SAME_SITE,
             )
 
             return CurrentUserContext(
                     session_id=session_data.session_id,
 
-                    user_id=session_data.user_id,
-                    username=session_data.username,
-                    roles=session_data.roles,
-                    is_superuser=session_data.is_superuser,
-                    is_totp_enabled=session_data.is_totp_enabled,
+                    user_id=user.id,
+                    username=user.username,
+                    roles=user.roles,
+                    is_superuser=user.is_superuser,
+                    is_totp_enabled=user.is_totp_enabled,
 
-                    avatar_url=session_data.avatar_url
+                    avatar_url="/api/users/me/avatar" if user.avatar_url else None,
             )
         
         if api_key:
@@ -78,16 +94,45 @@ class AuthDependency:
             cached_key_data = await self.redis.get(redis_cache_key)
             if cached_key_data:
                 key_data = json.loads(cached_key_data)
+                try:
+                    user_id = UUID(key_data["id"])
+                except (KeyError, TypeError, ValueError):
+                    await self.redis.delete(redis_cache_key)
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Invalid API key",
+                    )
+
+                user = await db.get(User, user_id)
+                key_result = await db.exec(
+                    select(APIKey).where(
+                        APIKey.hashed_key == hashed_key,
+                        APIKey.user_id == user_id,
+                    )
+                )
+                if (
+                    user is None
+                    or user.is_blocked
+                    or user.is_anonymized
+                    or not user.is_activated
+                    or key_result.one_or_none() is None
+                ):
+                    await self.redis.delete(redis_cache_key)
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="API key is revoked or the account is inactive",
+                    )
+
                 return CurrentUserContext(
-                    session_id=key_data["session_id"],
+                    session_id=key_data.get("session_id", f"api-key:{hashed_key}"),
 
-                    user_id=key_data["id"],
-                    username=key_data["username"],
-                    roles=key_data["roles"],
-                    is_superuser=key_data.get("is_superuser", False),
-                    is_totp_enabled=key_data["is_totp_enabled"],
+                    user_id=user.id,
+                    username=user.username,
+                    roles=user.roles,
+                    is_superuser=user.is_superuser,
+                    is_totp_enabled=user.is_totp_enabled,
 
-                    avatar_url=key_data["avatar_url"]
+                    avatar_url="/api/users/me/avatar" if user.avatar_url else None,
                 )
 
         raise NoSessionAndNoAPIKey()
@@ -108,7 +153,6 @@ auth_dependency = AuthDependency(
     session_cookie_name=settings.SESSION_COOKIE_NAME,
     session_ttl=settings.SESSION_TTL,
     redis=redis_pure,
-    db_session=session
 )
 
 CurrentUser = Annotated[CurrentUserContext, Depends(auth_dependency.get_current_session)]

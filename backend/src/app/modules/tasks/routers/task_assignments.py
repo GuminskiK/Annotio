@@ -7,12 +7,14 @@ from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
+from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentHistoryRead,
     AssignmentStats,
     AuditorReviewQueueItem,
     TaskAssignmentRead,
+    TaskAssignmentSafeRead,
 )
 from src.app.modules.tasks.models.TaskViews import (
     TaskAssignmentView,
@@ -58,13 +60,24 @@ async def get_auditor_review_queue(session: db_session, user: CurrentUser):
     return await fetch_auditor_review_queue(session, user.user_id)
 
 
-@router.get("/users/{user_id}", response_model=list[TaskAssignmentRead])
-async def get_task_assignments(session: db_session, user_id: UUID):
+@router.get("/users/{user_id}", response_model=list[TaskAssignmentSafeRead])
+async def get_task_assignments(session: db_session, user: CurrentUser, user_id: UUID):
+    if user.user_id != user_id and not user.is_superuser:
+        raise ForbiddenException("You can only view your own assignments")
     return await fetch_user_task_assignments(session, user_id)
 
-@router.get("/{task_assignment_id}", response_model=TaskAssignmentRead)
-async def get_task_assignment(session: db_session, task_assignment_id: UUID):
-    return await fetch_task_assignment_by_id(session, task_assignment_id)
+@router.get("/{task_assignment_id}", response_model=TaskAssignmentSafeRead)
+async def get_task_assignment(session: db_session, user: CurrentUser, task_assignment_id: UUID):
+    assignment = await fetch_task_assignment_by_id(session, task_assignment_id)
+    if assignment.worker_id != user.user_id and not await can_review_assignment(
+        session,
+        assignment,
+        user.user_id,
+        user.roles,
+        user.is_superuser,
+    ):
+        raise ForbiddenException("You do not have access to this assignment")
+    return assignment
 
 
 
@@ -104,6 +117,14 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
     if not isinstance(resource, str):
         raise HTTPException(status_code=404, detail="Resource not found")
     data, content_type = await object_storage.download(resource)
+    session.add(
+        AccessLog(
+            file_id=resource_id,
+            user_id=user.user_id,
+            action=Action.OPEN_FILE,
+        )
+    )
+    await session.commit()
     return Response(content=data, media_type=content_type)
 
 @router.post("/{token}", response_model=TaskAssignmentRead)

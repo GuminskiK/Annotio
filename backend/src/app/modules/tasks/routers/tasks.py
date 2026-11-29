@@ -2,6 +2,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, File, Query, UploadFile
+from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
 from src.app.modules.tasks.models.ResourceFile import ResourceFileRead
@@ -33,6 +34,7 @@ async def post_task(session: db_session, user: CurrentUser, task: TaskCreate):
 @router.get("", response_model=TaskPage)
 async def get_tasks(
     session: db_session,
+    user: CurrentUser,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     reward_min: Decimal | None = None,
@@ -62,10 +64,14 @@ async def get_tasks(
         owner_id=owner_id,
         campaign_id=campaign_id,
         available_only=available_only,
+        viewer_id=user.user_id,
+        is_admin=user.is_superuser,
     )
 
 @router.get("/users/{user_id}", response_model=list[TaskRead])
-async def get_tasks_by_user_id(session: db_session, user_id: UUID):
+async def get_tasks_by_user_id(session: db_session, user: CurrentUser, user_id: UUID):
+    if user.user_id != user_id and not user.is_superuser:
+        raise ForbiddenException("You can only view your own tasks")
     return await fetch_user_tasks(session, user_id)
 
 @router.get("/mine", response_model=list[TaskRead])
