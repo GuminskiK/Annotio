@@ -36,6 +36,7 @@ Thumbs.db
 postgres_data/
 rssbridge_data/
 *.db
+/backend/scripts/demo_media/
 
 # Logs
 *.log

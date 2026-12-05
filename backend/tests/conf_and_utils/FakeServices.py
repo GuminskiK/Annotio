@@ -1,8 +1,10 @@
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from botocore.exceptions import ClientError
+
 from src.app.core.storage import object_storage
 from src.app.modules.auth.services.email_service import fm
 
@@ -102,6 +104,20 @@ class FakeObjectStorage:
         object_name = f"{prefix}/{uuid4()}/{filename}"
         self.objects[object_name] = (data, content_type)
         return object_name
+
+    async def upload_file(
+        self,
+        source_path: Path,
+        filename: str,
+        content_type: str,
+        prefix: str = "tasks",
+    ) -> str:
+        return await self.upload(
+            source_path.read_bytes(),
+            filename,
+            content_type,
+            prefix,
+        )
 
     async def download(self, object_name: str) -> tuple[bytes, str]:
         return self.objects[object_name]
@@ -203,6 +219,7 @@ def localstack(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStorage:
     fake = FakeObjectStorage()
     monkeypatch.setattr(object_storage, "ensure_bucket", fake.ensure_bucket)
     monkeypatch.setattr(object_storage, "upload", fake.upload)
+    monkeypatch.setattr(object_storage, "upload_file", fake.upload_file)
     monkeypatch.setattr(object_storage, "download", fake.download)
     monkeypatch.setattr(object_storage, "delete", fake.delete)
     monkeypatch.setattr(

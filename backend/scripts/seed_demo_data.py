@@ -1,10 +1,12 @@
 import argparse
 import asyncio
 import base64
+import mimetypes
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, TypedDict
+from pathlib import Path
+from typing import Any, NotRequired, TypedDict
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlmodel import col, select
@@ -27,7 +29,7 @@ from src.app.modules.campaigns.models.Campaigns import (
     Campaign,
     CampaignStatus,
 )
-from src.app.modules.finance.models.Transaction import Transaction
+from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.models.Wallet import Wallet
 from src.app.modules.finance.services.transaction_service import (
     lock_funds,
@@ -35,8 +37,8 @@ from src.app.modules.finance.services.transaction_service import (
     record_deposit,
 )
 from src.app.modules.notifications.models.Notifications import Notification
-from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
+from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -54,6 +56,7 @@ _REQUESTER_EMAIL = "annotio_demo_requester@annotio.local"
 _AUDITOR_EMAIL = "annotio_demo_auditor@annotio.local"
 _INITIAL_REQUESTER_BALANCE = Decimal("100.00")
 _INITIAL_AUDITOR_BALANCE = Decimal("20.00")
+DEMO_MEDIA_DIR = Path(__file__).resolve().parent / "demo_media"
 _RETENTION_DEMO_IMAGE = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
 )
@@ -65,6 +68,10 @@ class TaskSpec(TypedDict):
     reward: Decimal
     answer_type: TaskAnswerType
     options: list[str]
+    content_type: NotRequired[TaskContentType]
+    data_json: NotRequired[dict[str, Any]]
+    media_kind: NotRequired[str]
+    media_prefix: NotRequired[str]
 
 
 def _demo_id(name: str) -> UUID:
@@ -222,6 +229,126 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
         "answer_type": TaskAnswerType.MULTIPLE_CHOICE,
         "options": ["Praktyczny", "Nowoczesny", "Ekologiczny"],
     },
+    {
+        "name": "questionnaire",
+        "instruction": "",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.QUESTIONNAIRE,
+        "content_type": TaskContentType.QUESTIONNAIRE,
+        "options": [],
+        "data_json": {
+            "questions": [
+                {
+                    "id": "description",
+                    "prompt": "Opisz krótko, co przedstawia materiał.",
+                    "answer_type": "text",
+                },
+                {
+                    "id": "mood",
+                    "prompt": "Jaki nastrój najlepiej pasuje do materiału?",
+                    "answer_type": "single_choice",
+                    "options": ["Spokojny", "Energetyczny", "Neutralny"],
+                },
+            ],
+        },
+    },
+    {
+        "name": "questionnaire-photo",
+        "instruction": "",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.QUESTIONNAIRE,
+        "content_type": TaskContentType.QUESTIONNAIRE,
+        "options": [],
+        "media_kind": "image",
+        "media_prefix": "questionnaire-photo",
+        "data_json": {
+            "questions": [
+                {
+                    "id": "description",
+                    "prompt": "Opisz krótko, co przedstawia zdjęcie.",
+                    "answer_type": "text",
+                },
+                {
+                    "id": "mood",
+                    "prompt": "Jaki nastrój najlepiej pasuje do zdjęcia?",
+                    "answer_type": "single_choice",
+                    "options": ["Spokojny", "Energetyczny", "Neutralny"],
+                },
+            ],
+        },
+    },
+    {
+        "name": "image",
+        "instruction": "Opisz najważniejsze elementy widoczne na zdjęciu.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.TEXT,
+        "options": [],
+        "content_type": TaskContentType.IMAGE,
+        "media_kind": "image",
+        "media_prefix": "image",
+    },
+    {
+        "name": "audio",
+        "instruction": "Opisz krótko, jakie dźwięki słyszysz w nagraniu.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.TEXT,
+        "options": [],
+        "content_type": TaskContentType.AUDIO,
+        "media_kind": "audio",
+        "media_prefix": "audio",
+    },
+    {
+        "name": "video",
+        "instruction": "Opisz najważniejsze zdarzenie widoczne na filmie.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.TEXT,
+        "options": [],
+        "content_type": TaskContentType.VIDEO,
+        "media_kind": "video",
+        "media_prefix": "video",
+    },
+    {
+        "name": "annotation-image",
+        "instruction": "Zaznacz obiekty widoczne na zdjęciu.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.ANNOTATION,
+        "options": [],
+        "content_type": TaskContentType.IMAGE,
+        "media_kind": "image",
+        "media_prefix": "annotation-image",
+        "data_json": {
+            "instruction": "Zaznacz obiekty widoczne na zdjęciu.",
+            "annotation_labels": ["Osoba", "Obiekt", "Tło"],
+        },
+    },
+    {
+        "name": "annotation-audio",
+        "instruction": "Oznacz zakresy zawierające mowę, muzykę lub ciszę.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.ANNOTATION,
+        "options": [],
+        "content_type": TaskContentType.AUDIO,
+        "media_kind": "audio",
+        "media_prefix": "annotation-audio",
+        "data_json": {
+            "instruction": "Oznacz zakresy zawierające mowę, muzykę lub ciszę.",
+            "annotation_labels": ["Mowa", "Muzyka", "Cisza"],
+        },
+    },
+    {
+        "name": "annotation-video",
+        "instruction": "Zaznacz najważniejsze obiekty i zdarzenia na filmie.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.ANNOTATION,
+        "options": [],
+        "content_type": TaskContentType.VIDEO,
+        "media_kind": "video",
+        "media_prefix": "annotation-video",
+        "data_json": {
+            "instruction": "Zaznacz najważniejsze obiekty i zdarzenia na filmie.",
+            "annotation_labels": ["Osoba", "Pojazd", "Zdarzenie"],
+        },
+    },
 )
 
 
@@ -237,11 +364,15 @@ async def _ensure_task(
     name = task_spec["name"]
     task_id = _demo_id(f"task/{name}")
     task = await session.get(Task, task_id)
-    if task is None:
-        data_json: dict[str, Any] = {
+    desired_content_type = task_spec.get("content_type", content_type)
+    data_json = task_spec.get(
+        "data_json",
+        {
             "instruction": task_spec["instruction"],
             "options": task_spec["options"],
-        }
+        },
+    )
+    if task is None:
         task = Task(
             id=task_id,
             campaign_id=campaign.id,
@@ -249,7 +380,7 @@ async def _ensure_task(
             reward=task_spec["reward"],
             required_assignments=required_assignments,
             time_limit_minutes=30,
-            task_content_type=content_type,
+            task_content_type=desired_content_type,
             task_answer_type=task_spec["answer_type"],
             data_json=data_json,
         )
@@ -258,9 +389,50 @@ async def _ensure_task(
         raise RuntimeError(f"Demo task {name} belongs to a different campaign.")
     else:
         task.required_assignments = required_assignments
-        task.task_content_type = content_type
+        task.task_content_type = desired_content_type
         session.add(task)
     return task
+
+
+def _find_demo_media(media_dir: Path) -> dict[str, list[tuple[Path, str]]]:
+    media_dir.mkdir(parents=True, exist_ok=True)
+    files: dict[str, list[tuple[Path, str]]] = {
+        "image": [],
+        "audio": [],
+        "video": [],
+    }
+    for path in sorted(media_dir.iterdir(), key=lambda item: item.name.casefold()):
+        if (
+            not path.is_file()
+            or path.name.startswith(".")
+            or path.stat().st_size == 0
+        ):
+            continue
+        content_type, _ = mimetypes.guess_type(path.name)
+        if not content_type:
+            continue
+        media_kind = content_type.partition("/")[0].lower()
+        if media_kind in files and not (
+            media_kind == "image" and content_type == "image/svg+xml"
+        ):
+            files[media_kind].append((path, content_type))
+    return files
+
+
+def _select_demo_media(
+    media_files: dict[str, list[tuple[Path, str]]],
+    media_kind: str,
+    preferred_prefix: str,
+) -> tuple[Path, str] | None:
+    candidates = media_files[media_kind]
+    return next(
+        (
+            item
+            for item in candidates
+            if item[0].stem.casefold().startswith(preferred_prefix.casefold())
+        ),
+        candidates[0] if candidates else None,
+    )
 
 
 async def _ensure_resource_file(
@@ -270,23 +442,38 @@ async def _ensure_resource_file(
     name: str,
     filename: str,
     retention_period: datetime | None = None,
+    source_path: Path | None = None,
+    content_type: str = "image/png",
 ) -> ResourceFile:
     file_id = _demo_id(f"resource/{name}")
     file = await session.get(ResourceFile, file_id)
     if file is not None:
         return file
 
-    storage_path = await object_storage.upload(
-        _RETENTION_DEMO_IMAGE,
-        filename,
-        "image/png",
-        prefix="tasks",
-    )
+    if source_path is None:
+        data = _RETENTION_DEMO_IMAGE
+        storage_path = await object_storage.upload(
+            data,
+            filename,
+            content_type,
+            prefix="tasks",
+        )
+        size_bytes = len(data)
+    else:
+        storage_path = await object_storage.upload_file(
+            source_path,
+            filename,
+            content_type,
+            prefix="tasks",
+        )
+        size_bytes = source_path.stat().st_size
     file = ResourceFile(
         id=file_id,
         task_id=task_id,
         storage_path=storage_path,
         original_name=filename,
+        content_type=content_type,
+        size_bytes=size_bytes,
         retention_period=retention_period,
     )
     session.add(file)
@@ -513,7 +700,42 @@ async def _ensure_audit_entry(
         )
 
 
-async def seed_demo_data(session: AsyncSession, password: str) -> None:
+async def seed_demo_data(
+    session: AsyncSession,
+    password: str,
+    *,
+    media_dir: Path | None = None,
+) -> None:
+    demo_media = _find_demo_media(media_dir or DEMO_MEDIA_DIR)
+    active_task_specs: list[TaskSpec] = []
+    task_media: dict[str, tuple[Path, str]] = {}
+    missing_media_kinds: set[str] = set()
+    for spec in _ACTIVE_TASKS:
+        media_kind = spec.get("media_kind")
+        if media_kind is None:
+            active_task_specs.append(spec)
+            continue
+        media_prefix = spec.get("media_prefix")
+        if media_prefix is None:
+            raise RuntimeError(f"Media task {spec['name']} has no filename prefix.")
+        selected_media = _select_demo_media(
+            demo_media,
+            media_kind,
+            media_prefix,
+        )
+        if selected_media is None:
+            missing_media_kinds.add(media_kind)
+            continue
+        active_task_specs.append(spec)
+        task_media[spec["name"]] = selected_media
+
+    if missing_media_kinds:
+        print(
+            "Some demo media tasks were skipped because no "
+            f"{', '.join(sorted(missing_media_kinds))} files were found in "
+            f"{media_dir or DEMO_MEDIA_DIR}."
+        )
+
     requester = await _ensure_user(
         session,
         _REQUESTER_USERNAME,
@@ -568,7 +790,7 @@ async def seed_demo_data(session: AsyncSession, password: str) -> None:
             session.add(QualityMetric(user_id=user.id))
 
     total_budget = sum(
-        (spec["reward"] for spec in _ACTIVE_TASKS),
+        (spec["reward"] for spec in active_task_specs),
         start=Decimal(0),
     )
     active_campaign = await _ensure_campaign(
@@ -611,10 +833,21 @@ async def seed_demo_data(session: AsyncSession, password: str) -> None:
         deletion_demo_user=deletion_demo_user,
     )
 
-    tasks = {
-        str(spec["name"]): await _ensure_task(session, active_campaign, requester.id, spec)
-        for spec in _ACTIVE_TASKS
-    }
+    tasks: dict[str, Task] = {}
+    for spec in active_task_specs:
+        task = await _ensure_task(session, active_campaign, requester.id, spec)
+        tasks[spec["name"]] = task
+        media = task_media.get(spec["name"])
+        if media is not None:
+            source_path, content_type = media
+            await _ensure_resource_file(
+                session,
+                task_id=task.id,
+                name=f"active-{spec['name']}",
+                filename=source_path.name,
+                source_path=source_path,
+                content_type=content_type,
+            )
     await _ensure_task(
         session,
         draft_campaign,
@@ -812,6 +1045,59 @@ async def _ensure_financial_history(
     )
     existing_references = {transaction.reference_id for transaction in result.all()}
     if existing_references == expected_references:
+        initial_lock_result = await session.exec(
+            select(Transaction).where(
+                Transaction.reference_id == campaign.id,
+                Transaction.wallet_id == requester_id,
+                Transaction.type == TransactionType.LOCK_FUNDS,
+            )
+        )
+        initial_lock = initial_lock_result.one_or_none()
+        if initial_lock is None:
+            raise RuntimeError(
+                "The demo campaign budget transaction is missing or has an invalid type."
+            )
+
+        adjustment_description = f"Demo budget adjustment for campaign {campaign.id}"
+        adjustments_result = await session.exec(
+            select(Transaction).where(
+                Transaction.wallet_id == requester_id,
+                Transaction.type == TransactionType.LOCK_FUNDS,
+                Transaction.description == adjustment_description,
+            )
+        )
+        adjusted_budget = sum(
+            (transaction.amount for transaction in adjustments_result.all()),
+            start=Decimal(0),
+        )
+        required_adjustment = max(
+            Decimal(0),
+            total_budget - initial_lock.amount,
+        )
+        adjustment_amount = required_adjustment - adjusted_budget
+        if adjustment_amount > 0:
+            adjustment_reference = _demo_id(
+                f"transaction/active-budget-adjustment/{total_budget}"
+            )
+            previous_adjustment = await session.exec(
+                select(Transaction).where(
+                    Transaction.reference_id == adjustment_reference
+                )
+            )
+            if previous_adjustment.one_or_none() is not None:
+                raise RuntimeError(
+                    "The demo campaign budget adjustment ledger is inconsistent."
+                )
+            await lock_funds(
+                session,
+                requester_id,
+                adjustment_amount,
+                reference_id=adjustment_reference,
+                description=adjustment_description,
+                commit=False,
+            )
+            campaign.locked_budget += adjustment_amount
+            session.add(campaign)
         return
     if existing_references:
         raise RuntimeError(

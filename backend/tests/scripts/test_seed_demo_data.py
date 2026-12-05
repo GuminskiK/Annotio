@@ -5,16 +5,18 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlmodel import select
+from sqlmodel import col, select
 
 from scripts.seed_demo_data import _demo_id, seed_demo_data
-from src.app.modules.audit.services.ranking_service import fetch_ranking
 from src.app.modules.audit.models.Dispute import Dispute
+from src.app.modules.audit.services.ranking_service import fetch_ranking
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.finance.models.Transaction import Transaction
 from src.app.modules.finance.models.Wallet import Wallet
-from src.app.modules.monitoring.services.privacy_monitoring import fetch_privacy_monitoring
+from src.app.modules.monitoring.services.privacy_monitoring import (
+    fetch_privacy_monitoring,
+)
 from src.app.modules.monitoring.services.privacy_worker import (
     anonymize_due_accounts,
     purge_due_campaign_tasks,
@@ -26,7 +28,11 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType
+from src.app.modules.tasks.models.Tasks import (
+    Task,
+    TaskAnswerType,
+    TaskContentType,
+)
 
 
 def test_demo_seed_imports_user_relationship_models_in_standalone_process():
@@ -50,8 +56,15 @@ def test_demo_seed_imports_user_relationship_models_in_standalone_process():
 async def test_demo_seed_is_repeatable_without_resetting_wallets(
     db_session,
     localstack,
+    tmp_path,
 ):
-    await seed_demo_data(db_session, "TestDemoPassword123!")
+    media_dir = tmp_path / "demo_media"
+    media_dir.mkdir()
+    await seed_demo_data(
+        db_session,
+        "TestDemoPassword123!",
+        media_dir=media_dir,
+    )
     await db_session.commit()
 
     requester_result = await db_session.exec(
@@ -61,15 +74,42 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     wallet = await db_session.get(Wallet, requester.id)
     assert wallet is not None
     assert wallet.available_balance == Decimal("100.00")
-    assert wallet.locked_balance == Decimal("6.50")
+    assert wallet.locked_balance == Decimal("7.50")
+    assert await db_session.get(Task, _demo_id("task/questionnaire")) is not None
+    assert await db_session.get(Task, _demo_id("task/image")) is None
     wallet.available_balance += Decimal("7.00")
     await db_session.commit()
 
-    await seed_demo_data(db_session, "DifferentPassword123!")
+    for filename, content in (
+        ("questionnaire-photo.png", b"questionnaire-image"),
+        ("image.jpg", b"regular-image"),
+        ("audio.wav", b"regular-audio"),
+        ("video.mp4", b"regular-video"),
+        ("annotation-image.jpg", b"annotation-image"),
+        ("annotation-audio.wav", b"annotation-audio"),
+        ("annotation-video.mp4", b"annotation-video"),
+    ):
+        (media_dir / filename).write_bytes(content)
+
+    await seed_demo_data(
+        db_session, "TestDemoPassword123!", media_dir=media_dir
+    )
+    await db_session.commit()
+
+    assert wallet.available_balance == Decimal("100.00")
+    assert wallet.locked_balance == Decimal("14.50")
+    wallet.available_balance += Decimal("7.00")
+    await db_session.commit()
+
+    await seed_demo_data(
+        db_session,
+        "DifferentPassword123!",
+        media_dir=media_dir,
+    )
     await db_session.commit()
 
     assert wallet.available_balance == Decimal("107.00")
-    assert wallet.locked_balance == Decimal("6.50")
+    assert wallet.locked_balance == Decimal("14.50")
     assert len((await db_session.exec(select(User))).all()) == 6
     auditor_result = await db_session.exec(
         select(User).where(User.username == "annotio_demo_auditor")
@@ -88,12 +128,67 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         CampaignStatus.FINISHED,
     }
     tasks = (await db_session.exec(select(Task))).all()
-    assert len(tasks) >= 20
+    assert len(tasks) >= 28
     assert {task.task_answer_type for task in tasks} == {
         TaskAnswerType.TEXT,
         TaskAnswerType.SINGLE_CHOICE,
         TaskAnswerType.MULTIPLE_CHOICE,
         TaskAnswerType.FILE,
+        TaskAnswerType.QUESTIONNAIRE,
+        TaskAnswerType.ANNOTATION,
+    }
+    active_campaign = await db_session.get(Campaign, _demo_id("campaign/active"))
+    assert active_campaign is not None
+    active_tasks = {task.id: task for task in tasks if task.campaign_id == active_campaign.id}
+    expected_media_tasks = {
+        "questionnaire": (
+            TaskContentType.QUESTIONNAIRE,
+            TaskAnswerType.QUESTIONNAIRE,
+        ),
+        "questionnaire-photo": (
+            TaskContentType.QUESTIONNAIRE,
+            TaskAnswerType.QUESTIONNAIRE,
+        ),
+        "image": (TaskContentType.IMAGE, TaskAnswerType.TEXT),
+        "audio": (TaskContentType.AUDIO, TaskAnswerType.TEXT),
+        "video": (TaskContentType.VIDEO, TaskAnswerType.TEXT),
+        "annotation-image": (TaskContentType.IMAGE, TaskAnswerType.ANNOTATION),
+        "annotation-audio": (TaskContentType.AUDIO, TaskAnswerType.ANNOTATION),
+        "annotation-video": (TaskContentType.VIDEO, TaskAnswerType.ANNOTATION),
+    }
+    for name, (content_type, answer_type) in expected_media_tasks.items():
+        task = active_tasks[_demo_id(f"task/{name}")]
+        assert task.task_content_type == content_type
+        assert task.task_answer_type == answer_type
+    active_resource_files = (
+        await db_session.exec(
+            select(ResourceFile).where(
+                col(ResourceFile.task_id).in_(
+                    [
+                        _demo_id(f"task/{name}")
+                        for name in expected_media_tasks
+                        if name != "questionnaire"
+                    ]
+                )
+            )
+        )
+    ).all()
+    assert len(active_resource_files) == 7
+    assert all(
+        resource.content_type and resource.size_bytes
+        for resource in active_resource_files
+    )
+    assert {
+        localstack.objects[resource.storage_path][0]
+        for resource in active_resource_files
+    } == {
+        b"questionnaire-image",
+        b"regular-image",
+        b"regular-audio",
+        b"regular-video",
+        b"annotation-image",
+        b"annotation-audio",
+        b"annotation-video",
     }
     assignments = (await db_session.exec(select(TaskAssignment))).all()
     assert len(assignments) >= 38
@@ -108,8 +203,8 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     }
     assert len((await db_session.exec(select(Dispute))).all()) == 2
     assert len((await db_session.exec(select(Notification))).all()) == 4
-    assert len((await db_session.exec(select(Transaction))).all()) == 5
-    assert len(localstack.objects) == 2
+    assert len((await db_session.exec(select(Transaction))).all()) == 6
+    assert len(localstack.objects) == 9
 
     ranking = await fetch_ranking(db_session)
     assert [entry["username"] for entry in ranking] == [
@@ -125,8 +220,13 @@ async def test_demo_seed_privacy_examples_are_processed_by_workers(
     db_session,
     fake_redis,
     localstack,
+    tmp_path,
 ):
-    await seed_demo_data(db_session, "TestDemoPassword123!")
+    await seed_demo_data(
+        db_session,
+        "TestDemoPassword123!",
+        media_dir=tmp_path / "empty-demo-media",
+    )
     await db_session.commit()
 
     privacy_state = await fetch_privacy_monitoring(db_session)

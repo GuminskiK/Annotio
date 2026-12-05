@@ -6,6 +6,7 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 
@@ -114,6 +115,37 @@ class ObjectStorage:
             object_name=object_name,
             content_type=content_type,
             size_bytes=len(data),
+        )
+        return object_name
+
+    async def upload_file(
+        self,
+        source_path: Path,
+        filename: str,
+        content_type: str,
+        prefix: str = "tasks",
+    ) -> str:
+        if not source_path.is_file():
+            raise FileNotFoundError(f"Media file does not exist: {source_path}")
+        await self.ensure_bucket()
+        suffix = Path(filename).suffix.lower()
+        object_name = f"{prefix}/{uuid.uuid4()}{suffix}"
+        await asyncio.to_thread(
+            self.client.upload_file,
+            str(source_path),
+            self.bucket,
+            object_name,
+            ExtraArgs={
+                "ContentType": content_type,
+                "ServerSideEncryption": "AES256",
+            },
+        )
+        logger.info(
+            "object_storage_uploaded",
+            bucket=self.bucket,
+            object_name=object_name,
+            content_type=content_type,
+            size_bytes=source_path.stat().st_size,
         )
         return object_name
 
