@@ -2,8 +2,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from "./pages/auth/Login.tsx"
 import Hello from "./pages/auth/Hello.tsx"
-import Dashboard from "./pages/dashboard/Dahsborad.tsx"
 import AdminPanel from "./pages/dashboard/Admin/AdminPanel.tsx"
+import AdminPrivacy from "./pages/dashboard/Admin/AdminPrivacy.tsx"
 import Profile from "./pages/dashboard/Profile/Profile.tsx"
 import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import {AuthProvider} from './context/AuthContext.tsx';
@@ -38,6 +38,7 @@ import WalletPage from './pages/finance/WalletPage.tsx';
 import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
 import AdminPaymentOperations from './pages/dashboard/Admin/AdminPaymentOperations.tsx';
 import AuditorReviewQueuePage from './pages/tasks/AuditorReviewQueuePage.tsx';
+import RoleLandingRedirect from './components/RoleLandingRedirect.tsx';
 const App = () => {
   return (
     <AuthProvider>
@@ -53,7 +54,8 @@ const App = () => {
           
           <Route element={<ProtectedRoute />}>
             
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/home" element={<RoleLandingRedirect />} />
+            <Route path="/dashboard" element={<RoleLandingRedirect />} />
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/tasks/new" element={<TaskWizard />} />
             <Route path="/tasks/:taskId/execute" element={<TaskExecutionPage />} />
@@ -87,6 +89,7 @@ const App = () => {
               <Route path="manage_users" element={<ManageUsers />} />
               <Route path="notifications" element={<AdminNotifications />} />
               <Route path="monitoring" element={<AdminMonitoring />} />
+              <Route path="privacy" element={<AdminPrivacy />} />
               <Route path="ranking" element={<AdminRanking />} />
               <Route path="payment-operations" element={<AdminPaymentOperations />} />
             </Route>

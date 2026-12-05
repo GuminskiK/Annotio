@@ -70,6 +70,12 @@ export default function AdminPanel() {
                             Monitoring
                         </Button>
                         <Button
+                            variant={isActive('privacy') ? 'default' : 'outline'}
+                            onClick={() => navigate('/admin/privacy')}
+                        >
+                            Retencja i anonimizacja
+                        </Button>
+                        <Button
                             variant={isActive('payment-operations') ? 'default' : 'outline'}
                             onClick={() => navigate('/admin/payment-operations')}
                         >

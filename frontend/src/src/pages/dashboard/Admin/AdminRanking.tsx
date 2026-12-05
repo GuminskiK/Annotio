@@ -90,7 +90,7 @@ export default function AdminRanking() {
                   <TableCell>{(entry.rejection_rate * 100).toFixed(1)}%</TableCell>
                   <TableCell className="text-right">
                     <Button size="sm" variant="outline" onClick={() => navigate(`/user/settings/${entry.user_id}`)}>
-                      Otwórz użytkownika
+                      Szczegóły użytkownika
                     </Button>
                   </TableCell>
                 </TableRow>

@@ -51,10 +51,20 @@ class Settings(BaseSettings):
     ACTIVATE_TOKEN_EXPIRE_DAYS: int = 7
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
 
-    MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL: Decimal = Decimal("200.00")
+    MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL: Decimal = Field(
+        default=Decimal("200.00"),
+        ge=0,
+    )
 
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
+    MAX_UPLOAD_FILE_SIZE_BYTES: int = Field(default=50 * 1024 * 1024, gt=0)
+    MAX_UPLOAD_REQUEST_SIZE_BYTES: int = Field(default=250 * 1024 * 1024, gt=0)
+    MAX_TASK_UPLOAD_FILES: int = Field(default=100, gt=0)
+    MAX_ASSIGNMENT_RESPONSE_SIZE_BYTES: int = Field(
+        default=250 * 1024 * 1024,
+        gt=0,
+    )
 
     MIN_RANKING_TASK_NUMBER: int = 10
     MAX_REJECTION_RATE: float = 0.4

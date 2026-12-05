@@ -13,7 +13,7 @@ export function PasswordInput({ className, ...props }: PasswordInputProps) {
       <Input 
         {...props} // To automatycznie przekaże name="password", id, required itp.
         type={showPassword ? "text" : "password"} 
-        className={`pr-10 ${className || ''}`}
+        className={`password-input pr-10 ${className || ''}`}
       />
       <button
         type="button"

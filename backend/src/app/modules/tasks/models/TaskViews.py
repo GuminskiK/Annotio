@@ -2,7 +2,8 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlmodel import SQLModel
+from sqlmodel import Field, SQLModel
+from .AssignmentResponseFile import AssignmentResponseFileRead
 from src.app.modules.tasks.models.Tasks import TaskAnswerType, TaskContentType
 from src.app.modules.tasks.models.TaskAssignments import TaskAssignmentStatus
 
@@ -23,6 +24,7 @@ class TaskAssignmentView(SQLModel):
     data_json: dict[str, Any]
     resource_files: list[TaskResourceView]
     result_data_json: dict[str, Any] | None = None
+    result_files: list[AssignmentResponseFileRead] = Field(default_factory=list)
 
 
 class TaskReserveRequest(SQLModel):

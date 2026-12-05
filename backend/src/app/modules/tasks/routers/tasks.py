@@ -1,8 +1,8 @@
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Query, UploadFile
-from src.app.core.exceptions import ForbiddenException
+from fastapi import APIRouter, File, Form, Query, UploadFile
+from src.app.core.exceptions import BadRequestException, ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
 from src.app.modules.tasks.models.ResourceFile import ResourceFileRead
@@ -16,6 +16,7 @@ from src.app.modules.tasks.models.Tasks import (
 )
 from src.app.modules.tasks.services.task_crud import (
     create_task,
+    create_bulk_tasks,
     delete_task,
     fetch_task_by_id,
     fetch_user_tasks,
@@ -29,6 +30,41 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 @router.post("", response_model=TaskRead, status_code=201)
 async def post_task(session: db_session, user: CurrentUser, task: TaskCreate):
     return await create_task(session, task, user.user_id)
+
+
+@router.post("/bulk", status_code=201)
+async def post_bulk_tasks(
+    session: db_session,
+    user: CurrentUser,
+    campaign_id: UUID = Form(...),
+    reward: Decimal = Form(...),
+    time_limit_minutes: int = Form(...),
+    required_assignments: int = Form(...),
+    max_assignments_per_worker: int = Form(1),
+    unlimited_worker_assignments: bool = Form(False),
+    task_content_type: TaskContentType = Form(...),
+    task_answer_type: TaskAnswerType = Form(...),
+    instruction: str = Form(...),
+    options: str = Form(""),
+    files: list[UploadFile] = File(...),
+):
+    worker_limit = None if unlimited_worker_assignments else max_assignments_per_worker
+    if task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+        raise BadRequestException("Bulk task creation does not support questionnaire answers")
+    task = TaskCreate(
+        campaign_id=campaign_id,
+        reward=reward,
+        time_limit_minutes=time_limit_minutes,
+        required_assignments=required_assignments,
+        max_assignments_per_worker=worker_limit,
+        task_content_type=task_content_type,
+        task_answer_type=task_answer_type,
+        data_json={
+            "instruction": instruction,
+            "options": [option.strip() for option in options.splitlines() if option.strip()],
+        },
+    )
+    return await create_bulk_tasks(session, task, user.user_id, files)
 
 
 @router.get("", response_model=TaskPage)

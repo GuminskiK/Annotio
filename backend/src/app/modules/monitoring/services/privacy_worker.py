@@ -25,6 +25,7 @@ from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.Privacy import PrivacyJobRun
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -249,6 +250,14 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
                 await session.delete(resource)
 
             for assignment in assignments:
+                response_files_result = await session.exec(
+                    select(AssignmentResponseFile).where(
+                        AssignmentResponseFile.assignment_id == assignment.id
+                    )
+                )
+                for response_file in response_files_result.all():
+                    await object_storage.delete(response_file.storage_path)
+                    await session.delete(response_file)
                 if assignment.task_title is None:
                     assignment.task_title = str(
                         task.data_json.get("instruction") or "Task bez tytułu"

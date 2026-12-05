@@ -211,8 +211,8 @@ async def test_flow(
     )
     assert available_tasks_response.status_code == 200
     available_tasks = available_tasks_response.json()
-    assert available_tasks["total"] == 1
-    assert available_tasks["items"][0]["id"] == str(incomplete_task.id)
+    assert available_tasks["total"] == 0
+    assert available_tasks["items"] == []
 
     resp = requester_client.get(f"/stats/task/{task['id']}")
     assert resp.status_code == 200

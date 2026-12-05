@@ -1,18 +1,27 @@
 import subprocess
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from sqlmodel import select
 
-from scripts.seed_demo_data import seed_demo_data
+from scripts.seed_demo_data import _demo_id, seed_demo_data
+from src.app.modules.audit.services.ranking_service import fetch_ranking
 from src.app.modules.audit.models.Dispute import Dispute
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.finance.models.Transaction import Transaction
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.monitoring.services.privacy_monitoring import fetch_privacy_monitoring
+from src.app.modules.monitoring.services.privacy_worker import (
+    anonymize_due_accounts,
+    purge_due_campaign_tasks,
+)
 from src.app.modules.notifications.models.Notifications import Notification
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
+from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -38,7 +47,10 @@ def test_demo_seed_imports_user_relationship_models_in_standalone_process():
 
 
 @pytest.mark.asyncio
-async def test_demo_seed_is_repeatable_without_resetting_wallets(db_session):
+async def test_demo_seed_is_repeatable_without_resetting_wallets(
+    db_session,
+    localstack,
+):
     await seed_demo_data(db_session, "TestDemoPassword123!")
     await db_session.commit()
 
@@ -58,7 +70,7 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(db_session):
 
     assert wallet.available_balance == Decimal("107.00")
     assert wallet.locked_balance == Decimal("6.50")
-    assert len((await db_session.exec(select(User))).all()) == 2
+    assert len((await db_session.exec(select(User))).all()) == 6
     auditor_result = await db_session.exec(
         select(User).where(User.username == "annotio_demo_auditor")
     )
@@ -69,20 +81,22 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(db_session):
     assert auditor_wallet.available_balance == Decimal("21.00")
 
     campaigns = (await db_session.exec(select(Campaign))).all()
-    assert len(campaigns) == 2
+    assert len(campaigns) == 4
     assert {campaign.status for campaign in campaigns} == {
         CampaignStatus.ACTIVE,
         CampaignStatus.DRAFT,
+        CampaignStatus.FINISHED,
     }
     tasks = (await db_session.exec(select(Task))).all()
-    assert len(tasks) == 9
+    assert len(tasks) >= 20
     assert {task.task_answer_type for task in tasks} == {
         TaskAnswerType.TEXT,
         TaskAnswerType.SINGLE_CHOICE,
         TaskAnswerType.MULTIPLE_CHOICE,
+        TaskAnswerType.FILE,
     }
     assignments = (await db_session.exec(select(TaskAssignment))).all()
-    assert len(assignments) == 7
+    assert len(assignments) >= 38
     assert {assignment.status for assignment in assignments} >= {
         TaskAssignmentStatus.SUBMITTED,
         TaskAssignmentStatus.DISPUTED,
@@ -95,3 +109,64 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(db_session):
     assert len((await db_session.exec(select(Dispute))).all()) == 2
     assert len((await db_session.exec(select(Notification))).all()) == 4
     assert len((await db_session.exec(select(Transaction))).all()) == 5
+    assert len(localstack.objects) == 2
+
+    ranking = await fetch_ranking(db_session)
+    assert [entry["username"] for entry in ranking] == [
+        "annotio_demo_rank_worker",
+        "annotio_demo_rank_requester",
+        "annotio_demo_rank_auditor",
+    ]
+    assert [entry["rejection_rate"] for entry in ranking] == [0.0, 0.1, 0.2]
+
+
+@pytest.mark.asyncio
+async def test_demo_seed_privacy_examples_are_processed_by_workers(
+    db_session,
+    fake_redis,
+    localstack,
+):
+    await seed_demo_data(db_session, "TestDemoPassword123!")
+    await db_session.commit()
+
+    privacy_state = await fetch_privacy_monitoring(db_session)
+    assert privacy_state.pending_account_anonymizations == 1
+    assert privacy_state.pending_campaign_retention == 1
+
+    retention_resources = (await db_session.exec(select(ResourceFile))).all()
+    response_files = (await db_session.exec(select(AssignmentResponseFile))).all()
+    assert len(retention_resources) == 1
+    assert len(response_files) == 1
+    seeded_object_paths = {
+        retention_resources[0].storage_path,
+        response_files[0].storage_path,
+    }
+    assert seeded_object_paths <= localstack.objects.keys()
+
+    now = datetime.now(timezone.utc)
+    anonymized_count = await anonymize_due_accounts(db_session, fake_redis, now)
+    purged_count = await purge_due_campaign_tasks(db_session, now)
+
+    assert anonymized_count == 1
+    assert purged_count == 1
+    deleted_user = await db_session.get(
+        User,
+        _demo_id("user/annotio_demo_privacy_delete"),
+    )
+    assert deleted_user is not None
+    assert deleted_user.is_anonymized is True
+    assert deleted_user.username.startswith("deleted_")
+
+    preserved_assignment = await db_session.get(
+        TaskAssignment,
+        _demo_id("assignment/retention-demo"),
+    )
+    assert preserved_assignment is not None
+    assert preserved_assignment.status == TaskAssignmentStatus.ACCEPTED
+    assert preserved_assignment.worker_id is None
+    assert preserved_assignment.task_id is None
+    assert preserved_assignment.task_title == "Przykładowe zadanie z plikiem obrazu."
+    assert preserved_assignment.result_data_json is None
+    assert (await db_session.exec(select(ResourceFile))).all() == []
+    assert (await db_session.exec(select(AssignmentResponseFile))).all() == []
+    assert seeded_object_paths.isdisjoint(localstack.objects)

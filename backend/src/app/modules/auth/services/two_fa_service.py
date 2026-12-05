@@ -17,7 +17,7 @@ from src.app.core.logger import get_logger
 from src.app.deps.users import CurrentUserContext
 from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.utils.users_utils import get_user_by_id
-from src.app.modules.auth.utils.auth_utils import get_password_hash
+from src.app.modules.auth.utils.auth_utils import get_password_hash, verify_password
 from src.app.modules.auth.services.session_service import getSessionsByUserId, updateSession
 
 logger = get_logger(__name__)
@@ -79,7 +79,7 @@ async def verify_and_enable(user_context: CurrentUserContext, redis: redis.Redis
         code = ''.join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(8))
         codes.append(code)
         hashed = get_password_hash(code)
-        session.add(BackupCode(user_id=user.id, code_hash=hashed))
+        user.backup_codes.append(BackupCode(user_id=user.id, code_hash=hashed))
 
     user.is_totp_enabled = True
     session.add(user)
@@ -112,9 +112,19 @@ async def verify_and_disable(user_context: CurrentUserContext, redis: redis.Redi
         raise TwoFaSecretMissingException()
 
     totp = pyotp.TOTP(user.totp_secret)
+    normalized_code = code.strip().upper()
+    valid_code = totp.verify(normalized_code)
+    if not valid_code:
+        for backup_code in user.backup_codes:
+            if verify_password(normalized_code, backup_code.code_hash):
+                valid_code = True
+                break
 
-    if not totp.verify(code):
+    if not valid_code:
         raise Invalid2FACodeException()
+
+    for backup_code in list(user.backup_codes):
+        await session.delete(backup_code)
 
     user.is_totp_enabled = False
     user.totp_secret = None

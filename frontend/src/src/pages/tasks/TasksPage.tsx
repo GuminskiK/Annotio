@@ -7,8 +7,14 @@ import { Label } from "@/components/ui/label";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { listTasks, type Task, type TaskAnswerType, type TaskContentType } from "@/api/tasks";
 
-const contentTypes: TaskContentType[] = ["text", "image", "video"];
-const answerTypes: TaskAnswerType[] = ["text", "single_choice", "multiple_choice"];
+const contentTypes: TaskContentType[] = ["text", "image", "video", "audio"];
+const answerTypes: TaskAnswerType[] = [
+  "text",
+  "single_choice",
+  "multiple_choice",
+  "file",
+  "questionnaire",
+];
 
 export default function TasksPage() {
   const navigate = useNavigate();

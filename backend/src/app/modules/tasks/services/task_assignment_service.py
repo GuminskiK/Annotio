@@ -2,26 +2,45 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
+from fastapi import UploadFile
+
 from sqlalchemy import desc, or_
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.exceptions import (
+    BadRequestException,
     TaskAlreadyReservedException,
     TaskAssignmentNotFoundException,
     TaskNotFoundException,
 )
+from src.app.core.config import settings
 from src.app.core.logger import get_logger
+from src.app.core.storage import object_storage
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
+from src.app.modules.tasks.models.AssignmentResponseFile import (
+    AssignmentResponseFile,
+    AssignmentResponseFileRead,
+)
 from src.app.modules.tasks.models.TaskAssignments import (
     TASK_SLOT_OCCUPYING_STATUSES,
     TaskAssignment,
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.models.Tasks import Task
+from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType
 from src.app.modules.tasks.models.TaskViews import TaskAssignmentView, TaskResourceView
+from src.app.modules.tasks.services.task_crud import _read_task_upload
 
 logger = get_logger(__name__)
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
 
 async def reserve_task(
     session: AsyncSession,
@@ -61,6 +80,23 @@ async def reserve_task(
             worker_id=str(worker_id),
         )
         return existing_assignment
+
+    if task.max_assignments_per_worker is not None:
+        worker_assignments_result = await session.exec(
+            select(func.count())
+            .select_from(TaskAssignment)
+            .where(
+                TaskAssignment.task_id == task_id,
+                TaskAssignment.worker_id == worker_id,
+                TaskAssignment.status != TaskAssignmentStatus.EXPIRED,
+                or_(
+                    TaskAssignment.status != TaskAssignmentStatus.RESERVED,
+                    TaskAssignment.expires_at > func.now(),
+                ),
+            )
+        )
+        if worker_assignments_result.one() >= task.max_assignments_per_worker:
+            raise BadRequestException("You have reached the execution limit for this task")
 
     count_result = await session.exec(
         select(func.count())
@@ -144,6 +180,12 @@ async def submit_task_assignment(
         )
         raise TaskNotFoundException()
 
+    task_result = await session.exec(select(Task).where(Task.id == assignment.task_id))
+    task = task_result.one_or_none()
+    if task is None:
+        raise TaskNotFoundException()
+    await _validate_assignment_answer(session, assignment, task, result_data_json)
+
     assignment.status = TaskAssignmentStatus.SUBMITTED
     assignment.result_data_json = result_data_json
     assignment.submitted_at = datetime.now(timezone.utc)
@@ -159,6 +201,182 @@ async def submit_task_assignment(
     )
 
     return assignment
+
+
+async def upload_assignment_response_file(
+    session: AsyncSession,
+    assignment_id: UUID,
+    user_id: UUID,
+    question_key: str,
+    file: UploadFile,
+) -> AssignmentResponseFileRead:
+    assignment_result = await session.exec(
+        select(TaskAssignment).where(
+            TaskAssignment.id == assignment_id,
+            TaskAssignment.worker_id == user_id,
+        ).with_for_update()
+    )
+    assignment = assignment_result.one_or_none()
+    if assignment is None or assignment.status != TaskAssignmentStatus.RESERVED:
+        raise TaskAssignmentNotFoundException()
+    expires_at = assignment.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        raise TaskAssignmentNotFoundException()
+
+    task_result = await session.exec(select(Task).where(Task.id == assignment.task_id))
+    task = task_result.one_or_none()
+    if task is None:
+        raise TaskNotFoundException()
+    if question_key != "answer":
+        questions = task.data_json.get("questions", [])
+        if (
+            task.task_answer_type != TaskAnswerType.QUESTIONNAIRE
+            or not any(
+                isinstance(question, dict)
+                and question.get("id") == question_key
+                and question.get("answer_type") == "file"
+                for question in questions
+            )
+        ):
+            raise BadRequestException("This question does not accept file answers")
+    elif task.task_answer_type != TaskAnswerType.FILE:
+        raise BadRequestException("This task does not accept file answers")
+
+    data, content_type, filename = await _read_task_upload(file)
+    if len(data) == 0:
+        raise BadRequestException("Uploaded files cannot be empty")
+
+    existing_files_result = await session.exec(
+        select(AssignmentResponseFile).where(
+            AssignmentResponseFile.assignment_id == assignment_id
+        )
+    )
+    existing_files = list(existing_files_result.all())
+    if sum(
+        response_file.question_key == question_key
+        for response_file in existing_files
+    ) >= 10:
+        raise BadRequestException("A maximum of 10 files is allowed for each answer")
+    if (
+        sum(response_file.size_bytes for response_file in existing_files) + len(data)
+        > settings.MAX_ASSIGNMENT_RESPONSE_SIZE_BYTES
+    ):
+        raise BadRequestException("The assignment response file limit has been reached")
+
+    storage_path = await object_storage.upload(
+        data,
+        filename,
+        content_type,
+        prefix="assignment-responses",
+    )
+    response_file = AssignmentResponseFile(
+        assignment_id=assignment_id,
+        question_key=question_key,
+        storage_path=storage_path,
+        original_name=filename,
+        content_type=content_type,
+        size_bytes=len(data),
+    )
+    committed = False
+    try:
+        session.add(response_file)
+        await session.commit()
+        committed = True
+        await session.refresh(response_file)
+    finally:
+        if not committed:
+            await session.rollback()
+            await object_storage.delete(storage_path)
+
+    return AssignmentResponseFileRead(
+        id=response_file.id,
+        question_key=response_file.question_key,
+        original_name=response_file.original_name,
+        content_type=response_file.content_type,
+        size_bytes=response_file.size_bytes,
+        url=f"/api/task_assignments/{assignment_id}/response-files/{response_file.id}",
+    )
+
+
+async def _validate_assignment_answer(
+    session: AsyncSession,
+    assignment: TaskAssignment,
+    task: Task,
+    result_data_json: dict[str, Any],
+) -> None:
+    def valid_file_ids(value: Any) -> bool:
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(
+                isinstance(file_id, str)
+                and _is_uuid(file_id)
+                for file_id in value
+            )
+        )
+
+    async def has_uploaded_files(value: Any, question_key: str) -> bool:
+        if not valid_file_ids(value):
+            return False
+        file_ids = [UUID(file_id) for file_id in value]
+        files_result = await session.exec(
+            select(AssignmentResponseFile).where(
+                AssignmentResponseFile.assignment_id == assignment.id,
+                AssignmentResponseFile.question_key == question_key,
+                AssignmentResponseFile.id.in_(file_ids),
+            )
+        )
+        return len(files_result.all()) == len(set(file_ids))
+
+    if task.task_answer_type == TaskAnswerType.FILE:
+        if not await has_uploaded_files(result_data_json.get("answer"), "answer"):
+            raise BadRequestException("Upload at least one answer file")
+        return
+
+    if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+        answers = result_data_json.get("answers")
+        questions = task.data_json.get("questions", [])
+        if not isinstance(answers, dict):
+            raise BadRequestException("Questionnaire answers are required")
+        for question in questions:
+            question_id = question["id"]
+            answer = answers.get(question_id)
+            answer_type = question["answer_type"]
+            if answer_type == "file":
+                if not await has_uploaded_files(answer, question_id):
+                    raise BadRequestException(f"Upload a file for question {question_id}")
+            elif answer_type == "text":
+                if not isinstance(answer, str) or not answer.strip():
+                    raise BadRequestException(f"Answer question {question_id}")
+            elif answer_type == "single_choice":
+                if answer not in question["options"]:
+                    raise BadRequestException(f"Choose an option for question {question_id}")
+            elif answer_type == "multiple_choice":
+                if (
+                    not isinstance(answer, list)
+                    or not answer
+                    or any(option not in question["options"] for option in answer)
+                ):
+                    raise BadRequestException(f"Choose options for question {question_id}")
+        return
+
+    answer = result_data_json.get("answer")
+    if task.task_answer_type == TaskAnswerType.TEXT:
+        if not isinstance(answer, str) or not answer.strip():
+            raise BadRequestException("Enter an answer")
+    elif task.task_answer_type == TaskAnswerType.SINGLE_CHOICE:
+        if answer not in task.data_json.get("options", []):
+            raise BadRequestException("Choose a valid answer option")
+    elif task.task_answer_type == TaskAnswerType.MULTIPLE_CHOICE:
+        options = task.data_json.get("options", [])
+        if (
+            not isinstance(answer, list)
+            or not answer
+            or any(option not in options for option in answer)
+        ):
+            raise BadRequestException("Choose at least one valid answer option")
 
 async def change_status(
     session: AsyncSession,
@@ -239,6 +457,13 @@ async def fetch_task_assignment_view(
         resource = next((item for item in resources if item.id == resource_id), None)
         return resource.storage_path if resource else None
 
+    response_files_result = await session.exec(
+        select(AssignmentResponseFile).where(
+            AssignmentResponseFile.assignment_id == assignment.id
+        )
+    )
+    response_files = list(response_files_result.all())
+
     return TaskAssignmentView(
         assignment_id=assignment.id,
         task_id=task.id,
@@ -256,4 +481,15 @@ async def fetch_task_assignment_view(
             for resource in resources
         ],
         result_data_json=assignment.result_data_json,
+        result_files=[
+            AssignmentResponseFileRead(
+                id=response_file.id,
+                question_key=response_file.question_key,
+                original_name=response_file.original_name,
+                content_type=response_file.content_type,
+                size_bytes=response_file.size_bytes,
+                url=f"/api/task_assignments/{assignment.id}/response-files/{response_file.id}",
+            )
+            for response_file in response_files
+        ],
     )

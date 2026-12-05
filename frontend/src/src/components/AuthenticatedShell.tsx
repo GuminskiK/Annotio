@@ -53,7 +53,7 @@ export default function AuthenticatedShell() {
   const changeView = (mode: ViewMode) => {
     setViewMode(mode);
     sessionStorage.setItem("annotio-view-mode", mode);
-    navigate(mode === "requester" ? "/dashboard" : mode === "auditor" ? "/auditor/reviews" : "/tasks");
+    navigate(mode === "requester" ? "/campaigns/mine" : mode === "auditor" ? "/auditor/reviews" : "/tasks");
   };
 
   const handleLogout = async () => {
@@ -67,7 +67,7 @@ export default function AuthenticatedShell() {
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <button className="text-xl font-bold tracking-tight" onClick={() => navigate("/dashboard")}>Annotio</button>
+          <button className="text-xl font-bold tracking-tight" onClick={() => navigate("/home")}>Annotio</button>
           <div className="flex items-center gap-2">
             <label className="sr-only" htmlFor="view-mode">Tryb widoku</label>
             <select id="view-mode" className="h-9 rounded-md border bg-background px-3 text-sm" value={viewMode} onChange={(event) => changeView(event.target.value as ViewMode)}>

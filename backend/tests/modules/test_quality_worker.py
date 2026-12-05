@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from sqlmodel import select
-from src.app.core.exceptions import TaskNotFoundException
+from src.app.core.exceptions import BadRequestException, TaskNotFoundException
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.audit.services.quality_metric_service import (
@@ -16,7 +16,7 @@ from src.app.modules.audit.services.quality_worker import (
     expire_reserved_assignments,
     finalize_rejected_assignments,
 )
-from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.Campaigns import (
     AcceptanceStrategy,
     Campaign,
@@ -102,7 +102,7 @@ async def test_expired_assignment_is_reusable(
 
 
 @pytest.mark.asyncio
-async def test_rejected_assignment_allows_task_slot_reuse(
+async def test_rejected_assignment_frees_slot_but_counts_toward_worker_limit(
     db_session,
     requester_user,
     user,
@@ -121,7 +121,13 @@ async def test_rejected_assignment_allows_task_slot_reuse(
     await db_session.refresh(rejected)
     assert rejected.status == TaskAssignmentStatus.REJECTED
 
-    replacement = await reserve_task(db_session, task.id, user.id)
+    with pytest.raises(BadRequestException, match="execution limit"):
+        await reserve_task(db_session, task.id, user.id)
+
+    requester_user.roles = [Role.WORKER]
+    db_session.add(requester_user)
+    await db_session.commit()
+    replacement = await reserve_task(db_session, task.id, requester_user.id)
     assert replacement.status == TaskAssignmentStatus.RESERVED
 
 

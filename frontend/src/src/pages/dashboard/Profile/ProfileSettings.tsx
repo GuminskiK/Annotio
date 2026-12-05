@@ -75,8 +75,16 @@ export default function ProfileSettings() {
   }
 
   const handleConfirm2FA = async () => {
-    if (totpCode.length < 6) {
-      toast.error("Wprowadź poprawny 6-cyfrowy kod TOTP.")
+    const validCode =
+      totpStep === "setup"
+        ? /^\d{6}$/.test(totpCode)
+        : /^\d{6}$/.test(totpCode) || /^[A-Z0-9]{8}$/.test(totpCode);
+    if (!validCode) {
+      toast.error(
+        totpStep === "setup"
+          ? "Wprowadź poprawny 6-cyfrowy kod TOTP."
+          : "Wprowadź kod TOTP lub 8-znakowy kod zapasowy.",
+      );
       return
     }
 
@@ -86,6 +94,7 @@ export default function ProfileSettings() {
       if (totpStep === "setup") {
         const response = await enable2FA(totpCode)
         setIsTotpEnabledState(true)
+        if (user) updateAuthUser({ ...user, is_totp_enabled: true })
         setBackupCodes(response.backup_codes || [])
         setCodesCopied(false)
         setTotpStep("backup")
@@ -93,6 +102,7 @@ export default function ProfileSettings() {
       } else {
         await disable2FA(totpCode)
         setIsTotpEnabledState(false)
+        if (user) updateAuthUser({ ...user, is_totp_enabled: false })
         toast.success("Weryfikacja dwuetapowa została wyłączona.")
       }
       if (totpStep === "disable") {
@@ -303,7 +313,7 @@ export default function ProfileSettings() {
                 ? "Zeskanuj kod QR w aplikacji uwierzytelniającej (np. Google Authenticator), a następnie wprowadź wygenerowany kod."
                 : totpStep === "backup"
                   ? "Zapisz te kody w bezpiecznym miejscu. Zostaną wyświetlone tylko raz i nie są przechowywane w przeglądarce."
-                  : "Aby potwierdzić wyłączenie weryfikacji dwuetapowej, wprowadź aktualny kod z aplikacji."}
+                  : "Aby potwierdzić wyłączenie 2FA, wprowadź aktualny kod z aplikacji lub jednorazowy kod zapasowy."}
             </DialogDescription>
           </DialogHeader>
 
@@ -339,23 +349,35 @@ export default function ProfileSettings() {
               <Input
                 id="totp-code"
                 type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="123456"
+                inputMode={totpStep === "setup" ? "numeric" : "text"}
+                maxLength={totpStep === "setup" ? 6 : 8}
+                placeholder={totpStep === "setup" ? "123456" : "Kod TOTP lub zapasowy"}
                 className="text-center text-lg tracking-widest font-mono"
                 value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+                onChange={(event) =>
+                  setTotpCode(
+                    totpStep === "setup"
+                      ? event.target.value.replace(/\D/g, "")
+                      : event.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase(),
+                  )
+                }
               />
             </Field>}
           </div>
 
           <DialogFooter className="flex gap-2 sm:justify-end">
             <Button variant="outline" onClick={closeTwoFactorModal}>
-              Anuluj
+              Zamknij
             </Button>
             {totpStep !== "backup" && <Button
               onClick={handleConfirm2FA}
-              disabled={totpCode.length !== 6 || isSubmitting2FA}
+              disabled={
+                !(
+                  (totpStep === "setup" && /^\d{6}$/.test(totpCode)) ||
+                  (totpStep === "disable" &&
+                    (/^\d{6}$/.test(totpCode) || /^[A-Z0-9]{8}$/.test(totpCode)))
+                ) || isSubmitting2FA
+              }
               variant={totpStep === "disable" ? "destructive" : "default"}
             >
               {isSubmitting2FA ? "Weryfikacja..." : totpStep === "setup" ? "Włącz 2FA" : "Wyłącz 2FA"}

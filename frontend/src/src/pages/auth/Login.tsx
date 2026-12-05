@@ -24,7 +24,7 @@ export default function Login() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      navigate('/dashboard', { replace: true });
+      navigate('/home', { replace: true });
     }
   }, [isAuthenticated, isLoading, navigate]);
 
@@ -45,7 +45,7 @@ export default function Login() {
         const response = await login(username, password, rememberMe);
 
         if (response?.message === 'Logged in successfully!') {
-          navigate('/dashboard'); 
+          navigate('/home');
         } else if (response?.status === "mfa_required") {
           response.mfa_token && setCredentials(prev => ({ ...prev, mfaToken: response.mfa_token }));
           setStep(2);
@@ -63,7 +63,7 @@ export default function Login() {
       try {
         const response = await loginMfa(mfaCode, credentials.mfaToken, credentials.rememberMe);
         if (response?.message === 'Logged in successfully!') {
-          navigate('/dashboard'); 
+          navigate('/home');
         }
       } catch (error: any) {
         setErrorMessage(error?.response?.data?.detail || "Nieprawidłowy kod 2FA.");

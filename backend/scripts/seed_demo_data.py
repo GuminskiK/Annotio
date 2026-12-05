@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import base64
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -9,6 +10,8 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.app.core.config import settings
+from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_deps
 from src.app.modules.audit.models.AuditEntry import AuditEntry, DecisionType
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
@@ -33,6 +36,7 @@ from src.app.modules.finance.services.transaction_service import (
 )
 from src.app.modules.notifications.models.Notifications import Notification
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -50,6 +54,9 @@ _REQUESTER_EMAIL = "annotio_demo_requester@annotio.local"
 _AUDITOR_EMAIL = "annotio_demo_auditor@annotio.local"
 _INITIAL_REQUESTER_BALANCE = Decimal("100.00")
 _INITIAL_AUDITOR_BALANCE = Decimal("20.00")
+_RETENTION_DEMO_IMAGE = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+)
 
 
 class TaskSpec(TypedDict):
@@ -75,6 +82,14 @@ async def _ensure_user(
     user = result.one_or_none()
 
     if user is None:
+        user = await session.get(User, _demo_id(f"user/{username}"))
+        if user is not None:
+            if user.is_anonymized:
+                return user
+            raise RuntimeError(
+                f"Demo user {username} already exists under a different username."
+            )
+
         email_blind_index = get_blind_index(email)
         email_result = await session.exec(
             select(User).where(User.email_blind_index == email_blind_index)
@@ -125,6 +140,7 @@ async def _ensure_campaign(
     strategy: AcceptanceStrategy,
     status: CampaignStatus,
     locked_budget: Decimal = Decimal(0),
+    completed_at: datetime | None = None,
 ) -> Campaign:
     campaign_id = _demo_id(f"campaign/{name}")
     campaign = await session.get(Campaign, campaign_id)
@@ -137,10 +153,15 @@ async def _ensure_campaign(
             acceptance_strategy=strategy,
             status=status,
             locked_budget=locked_budget,
+            completed_at=completed_at,
         )
         session.add(campaign)
     elif campaign.client_id != client_id:
         raise RuntimeError(f"Demo campaign {name} is owned by a different account.")
+    elif completed_at is not None and campaign.completed_at is None:
+        campaign.completed_at = completed_at
+        campaign.status = status
+        session.add(campaign)
     return campaign
 
 
@@ -209,6 +230,9 @@ async def _ensure_task(
     campaign: Campaign,
     requester_id: UUID,
     task_spec: TaskSpec,
+    *,
+    required_assignments: int = 1,
+    content_type: TaskContentType = TaskContentType.TEXT,
 ) -> Task:
     name = task_spec["name"]
     task_id = _demo_id(f"task/{name}")
@@ -223,16 +247,82 @@ async def _ensure_task(
             campaign_id=campaign.id,
             owner_id=requester_id,
             reward=task_spec["reward"],
-            required_assignments=1,
+            required_assignments=required_assignments,
             time_limit_minutes=30,
-            task_content_type=TaskContentType.TEXT,
+            task_content_type=content_type,
             task_answer_type=task_spec["answer_type"],
             data_json=data_json,
         )
         session.add(task)
     elif task.campaign_id != campaign.id:
         raise RuntimeError(f"Demo task {name} belongs to a different campaign.")
+    else:
+        task.required_assignments = required_assignments
+        task.task_content_type = content_type
+        session.add(task)
     return task
+
+
+async def _ensure_resource_file(
+    session: AsyncSession,
+    *,
+    task_id: UUID,
+    name: str,
+    filename: str,
+    retention_period: datetime | None = None,
+) -> ResourceFile:
+    file_id = _demo_id(f"resource/{name}")
+    file = await session.get(ResourceFile, file_id)
+    if file is not None:
+        return file
+
+    storage_path = await object_storage.upload(
+        _RETENTION_DEMO_IMAGE,
+        filename,
+        "image/png",
+        prefix="tasks",
+    )
+    file = ResourceFile(
+        id=file_id,
+        task_id=task_id,
+        storage_path=storage_path,
+        original_name=filename,
+        retention_period=retention_period,
+    )
+    session.add(file)
+    return file
+
+
+async def _ensure_response_file(
+    session: AsyncSession,
+    *,
+    assignment_id: UUID,
+    name: str,
+    filename: str,
+) -> AssignmentResponseFile:
+    file_id = _demo_id(f"response-file/{name}")
+    file = await session.get(AssignmentResponseFile, file_id)
+    if file is not None:
+        return file
+
+    content_type = "image/png"
+    storage_path = await object_storage.upload(
+        _RETENTION_DEMO_IMAGE,
+        filename,
+        content_type,
+        prefix="assignment-responses",
+    )
+    file = AssignmentResponseFile(
+        id=file_id,
+        assignment_id=assignment_id,
+        question_key="photo",
+        storage_path=storage_path,
+        original_name=filename,
+        content_type=content_type,
+        size_bytes=len(_RETENTION_DEMO_IMAGE),
+    )
+    session.add(file)
+    return file
 
 
 async def _ensure_assignment(
@@ -284,6 +374,123 @@ async def _ensure_assignment(
     return assignment
 
 
+async def _ensure_ranking_history(
+    session: AsyncSession,
+    *,
+    campaign: Campaign,
+    requester_id: UUID,
+    workers: list[User],
+) -> None:
+    task_count = max(10, settings.MIN_RANKING_TASK_NUMBER)
+    rejected_counts = (0, max(1, task_count // 10), max(2, task_count // 5))
+
+    for task_index in range(task_count):
+        task = await _ensure_task(
+            session,
+            campaign,
+            requester_id,
+            {
+                "name": f"ranking-{task_index + 1:02}",
+                "instruction": "Oceń krótką, przykładową opinię produktu.",
+                "reward": Decimal("0.00"),
+                "answer_type": TaskAnswerType.TEXT,
+                "options": [],
+            },
+            required_assignments=len(workers),
+        )
+        for worker_index, worker in enumerate(workers):
+            rejected = task_index < rejected_counts[worker_index]
+            await _ensure_assignment(
+                session,
+                name=f"ranking/{worker.username}/{task_index + 1:02}",
+                task=task,
+                worker_id=worker.id,
+                status=(
+                    TaskAssignmentStatus.REJECTED
+                    if rejected
+                    else TaskAssignmentStatus.ACCEPTED
+                ),
+                answer=(
+                    "Przykładowa odpowiedź wymagająca poprawy."
+                    if rejected
+                    else "Przykładowa odpowiedź zgodna z instrukcją."
+                ),
+            )
+
+    for worker, rejected_count in zip(workers, rejected_counts):
+        metric = await session.get(QualityMetric, worker.id)
+        if metric is not None and metric.total_tasks == 0:
+            metric.total_tasks = task_count
+            metric.rejected_tasks = rejected_count
+            metric.rejection_rate = rejected_count / task_count
+            metric.blocked = (
+                metric.total_tasks >= settings.MIN_RANKING_TASK_NUMBER
+                and metric.rejection_rate >= settings.MAX_REJECTION_RATE
+            )
+            session.add(metric)
+
+
+async def _ensure_retention_examples(
+    session: AsyncSession,
+    *,
+    requester: User,
+    deletion_demo_user: User,
+) -> None:
+    now = datetime.now(timezone.utc)
+    completed_at = now - timedelta(days=settings.TASK_RETENTION_DAYS + 1)
+    campaign = await _ensure_campaign(
+        session,
+        name="retention-demo",
+        title="Przykład retencji danych",
+        description="Zakończona kampania z plikami przeznaczonymi do usunięcia przez retencję.",
+        client_id=requester.id,
+        strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        status=CampaignStatus.FINISHED,
+        completed_at=completed_at,
+    )
+    task = await _ensure_task(
+        session,
+        campaign,
+        requester.id,
+        {
+            "name": "retention-demo",
+            "instruction": "Przykładowe zadanie z plikiem obrazu.",
+            "reward": Decimal("0.00"),
+            "answer_type": TaskAnswerType.FILE,
+            "options": [],
+        },
+        content_type=TaskContentType.IMAGE,
+    )
+    retention_period = (campaign.completed_at or completed_at) + timedelta(
+        days=settings.TASK_RETENTION_DAYS
+    )
+    await _ensure_resource_file(
+        session,
+        task_id=task.id,
+        name="retention-demo",
+        filename="retention-source.png",
+        retention_period=retention_period,
+    )
+
+    if deletion_demo_user.is_anonymized:
+        return
+
+    assignment = await _ensure_assignment(
+        session,
+        name="retention-demo",
+        task=task,
+        worker_id=deletion_demo_user.id,
+        status=TaskAssignmentStatus.ACCEPTED,
+        answer="Odpowiedź demonstracyjna do anonimizacji.",
+    )
+    await _ensure_response_file(
+        session,
+        assignment_id=assignment.id,
+        name="retention-demo",
+        filename="retention-response.png",
+    )
+
+
 async def _ensure_audit_entry(
     session: AsyncSession,
     *,
@@ -321,8 +528,41 @@ async def seed_demo_data(session: AsyncSession, password: str) -> None:
         [Role.AUDITOR, Role.WORKER],
         password,
     )
+    ranking_workers = [
+        await _ensure_user(
+            session,
+            username,
+            f"{username}@example.com",
+            roles,
+            password,
+        )
+        for username, roles in (
+            ("annotio_demo_rank_worker", [Role.WORKER]),
+            ("annotio_demo_rank_requester", [Role.CLIENT, Role.WORKER]),
+            ("annotio_demo_rank_auditor", [Role.AUDITOR, Role.WORKER]),
+        )
+    ]
+    deletion_demo_user = await _ensure_user(
+        session,
+        "annotio_demo_privacy_delete",
+        "annotio_demo_privacy_delete@example.com",
+        [Role.WORKER],
+        password,
+    )
+    if (
+        not deletion_demo_user.is_anonymized
+        and deletion_demo_user.deletion_requested_at is None
+    ):
+        deletion_demo_user.deletion_requested_at = datetime.now(timezone.utc) - timedelta(
+            days=settings.ACCOUNT_ANONYMIZATION_DELAY_DAYS + 1
+        )
+        session.add(deletion_demo_user)
+
     requester_wallet = await _ensure_wallet(session, requester.id)
     await _ensure_wallet(session, auditor.id)
+    for worker in ranking_workers:
+        await _ensure_wallet(session, worker.id)
+    await _ensure_wallet(session, deletion_demo_user.id)
     for user in (requester, auditor):
         if await session.get(QualityMetric, user.id) is None:
             session.add(QualityMetric(user_id=user.id))
@@ -350,6 +590,27 @@ async def seed_demo_data(session: AsyncSession, password: str) -> None:
         strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.DRAFT,
     )
+    ranking_campaign = await _ensure_campaign(
+        session,
+        name="ranking",
+        title="Przykładowa historia rankingu",
+        description="Zakończone przykładowe zadania dla trzech profili z różnymi wynikami.",
+        client_id=requester.id,
+        strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        status=CampaignStatus.ACTIVE,
+    )
+    await _ensure_ranking_history(
+        session,
+        campaign=ranking_campaign,
+        requester_id=requester.id,
+        workers=ranking_workers,
+    )
+    await _ensure_retention_examples(
+        session,
+        requester=requester,
+        deletion_demo_user=deletion_demo_user,
+    )
+
     tasks = {
         str(spec["name"]): await _ensure_task(session, active_campaign, requester.id, spec)
         for spec in _ACTIVE_TASKS

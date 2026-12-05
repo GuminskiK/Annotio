@@ -78,7 +78,9 @@ class UserCreate(UserBase):
     def check_password(cls, v):
         return validate_password_strength(v)
 
-class UserRead(UserBase):
+class UserRead(SQLModel):
+    username: str
+    email: str
     id: uuid.UUID
     roles: list[Role]
     is_superuser: bool

@@ -52,6 +52,7 @@ export default function TaskDetailsPage() {
           <p><span className="text-muted-foreground">Nagroda:</span> {task.reward}</p>
           <p><span className="text-muted-foreground">Czas:</span> {task.time_limit_minutes} min</p>
           <p><span className="text-muted-foreground">Wymagane wykonania:</span> {task.required_assignments}</p>
+          <p><span className="text-muted-foreground">Limit na osobę:</span> {task.max_assignments_per_worker ?? "bez limitu"}</p>
           <p><span className="text-muted-foreground">Typ treści:</span> {task.task_content_type}</p>
           <p><span className="text-muted-foreground">Typ odpowiedzi:</span> {task.task_answer_type}</p>
           <p><span className="text-muted-foreground">Kampania:</span>{" "}
@@ -65,6 +66,16 @@ export default function TaskDetailsPage() {
               <ul className="list-inside list-disc">
                 {task.data_json.options.map((option, index) => <li key={index}>{String(option)}</li>)}
               </ul>
+            </div>
+          )}
+          {task.task_answer_type === "questionnaire" && (
+            <div className="sm:col-span-2">
+              <p className="mb-1 text-muted-foreground">Pytania ankiety</p>
+              <ol className="list-inside list-decimal">
+                {(task.data_json.questions || []).map((question) => (
+                  <li key={question.id}>{question.prompt} ({question.answer_type})</li>
+                ))}
+              </ol>
             </div>
           )}
         </CardContent>

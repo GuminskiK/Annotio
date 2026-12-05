@@ -11,6 +11,7 @@ from src.app.modules.campaigns.models.Campaigns import (
     CampaignStatus,
 )
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.monitoring.services.privacy_worker import (
     anonymize_due_accounts,
     finish_fully_accepted_campaigns,
@@ -120,8 +121,17 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
         storage_path="tasks/retained-file.png",
         original_name="private.png",
     )
+    response_file = AssignmentResponseFile(
+        assignment_id=assignment.id,
+        question_key="answer",
+        storage_path="assignment-responses/retained-file.png",
+        original_name="answer.png",
+        content_type="image/png",
+        size_bytes=7,
+    )
     localstack.objects[resource.storage_path] = (b"private", "image/png")
-    db_session.add_all([assignment, resource])
+    localstack.objects[response_file.storage_path] = (b"answer!", "image/png")
+    db_session.add_all([assignment, resource, response_file])
     await db_session.commit()
     await db_session.refresh(assignment)
 
@@ -135,7 +145,9 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
     assert assignment.result_data_json is None
     assert assignment.token != "one-time-token"
     assert (await db_session.exec(select(ResourceFile))).all() == []
+    assert (await db_session.exec(select(AssignmentResponseFile))).all() == []
     assert resource.storage_path not in localstack.objects
+    assert response_file.storage_path not in localstack.objects
 
 
 @pytest.mark.asyncio

@@ -70,6 +70,39 @@ async def test_enable_2fa_when_already_enabled(authenticated_client, user, db_se
     setup_response = setup_response.json()
     assert setup_response["detail"] == "2FA is already enabled"
 
+
+@pytest.mark.asyncio
+async def test_disable_2fa_with_backup_code_consumes_codes(
+    authenticated_client,
+    user,
+    db_session,
+):
+    setup_response = authenticated_client.post("/2fa/setup")
+    setup_data = setup_response.json()
+    enable_response = authenticated_client.post(
+        "/2fa/enable",
+        json={"code": pyotp.TOTP(setup_data["secret"]).now()},
+    )
+    backup_code = enable_response.json()["backup_codes"][0]
+
+    disable_response = authenticated_client.post(
+        "/2fa/disable",
+        json={"code": backup_code.lower()},
+    )
+
+    assert disable_response.status_code == 200, disable_response.text
+    refreshed_user = await db_session.get(User, user.id)
+    assert refreshed_user is not None
+    assert refreshed_user.is_totp_enabled is False
+    assert refreshed_user.totp_secret is None
+    remaining_codes = await db_session.exec(
+        select(func.count())
+        .select_from(BackupCode)
+        .where(BackupCode.user_id == user.id)
+    )
+    assert remaining_codes.one() == 0
+
+
 @pytest.mark.asyncio
 async def test_login_with_2fa(client, user, db_session, fake_redis):
     user.is_totp_enabled = True

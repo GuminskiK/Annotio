@@ -1,13 +1,15 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from sqlmodel import select
 
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentHistoryRead,
@@ -39,6 +41,7 @@ from src.app.modules.tasks.services.task_assignment_service import (
     fetch_task_assignment_view,
     reserve_task,
     submit_task_assignment,
+    upload_assignment_response_file,
 )
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
@@ -126,6 +129,63 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
     )
     await session.commit()
     return Response(content=data, media_type=content_type)
+
+@router.post("/{assignment_id}/response-files")
+async def post_assignment_response_file(
+    session: db_session,
+    user: CurrentUser,
+    assignment_id: UUID,
+    question_key: str = Form("answer", max_length=100),
+    file: UploadFile = File(...),
+):
+    return await upload_assignment_response_file(
+        session,
+        assignment_id,
+        user.user_id,
+        question_key,
+        file,
+    )
+
+
+@router.get("/{assignment_id}/response-files/{file_id}")
+async def get_assignment_response_file(
+    session: db_session,
+    user: CurrentUser,
+    assignment_id: UUID,
+    file_id: UUID,
+):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if assignment.worker_id != user.user_id and not await can_review_assignment(
+        session,
+        assignment,
+        user.user_id,
+        user.roles,
+        user.is_superuser,
+    ):
+        raise ForbiddenException("You do not have access to this assignment")
+    file_result = await session.exec(
+        select(AssignmentResponseFile).where(
+            AssignmentResponseFile.id == file_id,
+            AssignmentResponseFile.assignment_id == assignment_id,
+        )
+    )
+    response_file = file_result.one_or_none()
+    if response_file is None:
+        raise HTTPException(status_code=404, detail="Response file not found")
+    data, content_type = await object_storage.download(response_file.storage_path)
+    session.add(
+        AccessLog(
+            file_id=response_file.id,
+            user_id=user.user_id,
+            action=Action.OPEN_FILE,
+        )
+    )
+    await session.commit()
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Content-Disposition": "inline"},
+    )
 
 @router.post("/{token}", response_model=TaskAssignmentRead)
 async def post_fetch_task_assignment_by_token(session: db_session, token: str, user: CurrentUser):

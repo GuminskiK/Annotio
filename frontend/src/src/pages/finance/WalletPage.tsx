@@ -110,9 +110,8 @@ export default function WalletPage() {
               placeholder="Kwota (PLN)"
               required
             />
-            <Button type="submit" disabled={submitting}>{submitting ? "Wysyłanie..." : "Wyślij wniosek"}</Button>
+            <Button type="submit" disabled={submitting}>{submitting ? "Wysyłanie..." : "Wyślij"}</Button>
           </form>
-          <p className="mt-2 text-xs text-muted-foreground">Operacja pojawi się w historii po zatwierdzeniu przez administratora.</p>
         </CardContent>
       </Card>
       <Card>

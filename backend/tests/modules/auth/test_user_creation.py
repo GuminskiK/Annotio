@@ -71,6 +71,32 @@ def test_post_no_password(client):
 
     assert response.status_code == 422
 
+
+@pytest.mark.asyncio
+async def test_admin_user_list_accepts_existing_reserved_domain_email(
+    client,
+    override_admin,
+    db_session,
+):
+    demo_user = User(
+        username="annotio_demo_requester",
+        email="annotio_demo_requester@annotio.local",
+        hashed_password="not-used-in-this-test",
+        email_blind_index="demo-email-index",
+        is_activated=True,
+    )
+    db_session.add(demo_user)
+    await db_session.commit()
+
+    response = client.get("/users")
+
+    assert response.status_code == 200
+    listed_user = next(
+        user for user in response.json()
+        if user["username"] == "annotio_demo_requester"
+    )
+    assert listed_user["email"] == "annotio_demo_requester@annotio.local"
+
 def test_post_invalid_email(client):
     response = client.post(
         "/users", 
