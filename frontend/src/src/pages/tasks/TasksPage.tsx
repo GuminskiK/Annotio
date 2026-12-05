@@ -7,7 +7,13 @@ import { Label } from "@/components/ui/label";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { listTasks, type Task, type TaskAnswerType, type TaskContentType } from "@/api/tasks";
 
-const contentTypes: TaskContentType[] = ["text", "image", "video", "audio"];
+const contentTypes: TaskContentType[] = [
+  "text",
+  "image",
+  "video",
+  "audio",
+  "questionnaire",
+];
 const answerTypes: TaskAnswerType[] = [
   "text",
   "single_choice",

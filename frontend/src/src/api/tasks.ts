@@ -2,7 +2,12 @@ import axios, { type AxiosResponse } from "axios";
 import { api } from "@/api/axiosClient";
 import type { MediaAnnotationDocument } from "@/api/annotations";
 
-export type TaskContentType = "text" | "image" | "video" | "audio";
+export type TaskContentType =
+  | "text"
+  | "image"
+  | "video"
+  | "audio"
+  | "questionnaire";
 export type TaskAnswerType =
   | "text"
   | "single_choice"
@@ -60,7 +65,12 @@ export type AssignmentView = {
     annotation_labels?: string[];
     [key: string]: unknown;
   };
-  resource_files: { id: string; original_name: string; url: string }[];
+  resource_files: {
+    id: string;
+    original_name: string;
+    content_type: string | null;
+    url: string;
+  }[];
   result_data_json?: {
     answer?: string | string[];
     answers?: Record<string, string | string[]>;
@@ -102,13 +112,25 @@ type UploadTarget =
       question_key: string;
     };
 
-async function uploadKey(file: File, target: UploadTarget): Promise<string> {
+export type UploadFileIdentity = {
+  name: string;
+  size: number;
+  lastModified: number;
+  type: string;
+};
+
+async function uploadKey(
+  file: UploadFileIdentity,
+  target: UploadTarget,
+  uploadToken?: string,
+): Promise<string> {
   const identity = JSON.stringify([
     target,
     file.name,
     file.size,
     file.lastModified,
     file.type,
+    ...(uploadToken ? [uploadToken] : []),
   ]);
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -178,10 +200,12 @@ async function uploadResumableFile(
   target: UploadTarget,
   onProgress: (percentage: number) => void = () => {},
   restarted = false,
+  preserveCompleted = false,
+  uploadToken?: string,
 ): Promise<UploadResult> {
   if (file.size < 1) throw new Error("Empty files cannot be uploaded.");
 
-  const fingerprintKey = await uploadKey(file, target);
+  const fingerprintKey = await uploadKey(file, target, uploadToken);
   const contentType = getFileContentType(file);
   const clientUploadId =
     localStorage.getItem(fingerprintKey) || crypto.randomUUID();
@@ -200,7 +224,14 @@ async function uploadResumableFile(
     if (axios.isAxiosError(error) && error.response?.status === 410 && !restarted) {
       localStorage.removeItem(fingerprintKey);
       localStorage.removeItem(partHashesKey(clientUploadId));
-      return uploadResumableFile(file, target, onProgress, true);
+      return uploadResumableFile(
+        file,
+        target,
+        onProgress,
+        true,
+        preserveCompleted,
+        uploadToken,
+      );
     }
     throw error;
   }
@@ -210,7 +241,8 @@ async function uploadResumableFile(
     localStorage.removeItem(partHashesKey(clientUploadId));
   };
   if (upload.status === "completed" && upload.file_id) {
-    cleanup();
+    if (!preserveCompleted) cleanup();
+    onProgress(100);
     return {
       file_id: upload.file_id,
       original_name: file.name,
@@ -308,7 +340,7 @@ async function uploadResumableFile(
   const completed = await api.post<UploadResult>(
     `/api/uploads/${upload.id}/complete`,
   );
-  cleanup();
+  if (!preserveCompleted) cleanup();
   onProgress(100);
   return completed.data;
 }
@@ -317,12 +349,32 @@ export async function uploadTaskFile(
   taskId: string,
   file: File,
   onProgress?: (percentage: number) => void,
+  uploadToken?: string,
 ): Promise<UploadResult> {
   return uploadResumableFile(
     file,
     { purpose: "task_resource", task_id: taskId },
     onProgress,
+    false,
+    true,
+    uploadToken,
   );
+}
+
+export async function clearTaskFileUploadState(
+  taskId: string,
+  file: UploadFileIdentity,
+  uploadToken?: string,
+): Promise<void> {
+  const fingerprintKey = await uploadKey(file, {
+    purpose: "task_resource",
+    task_id: taskId,
+  }, uploadToken);
+  const clientUploadId = localStorage.getItem(fingerprintKey);
+  localStorage.removeItem(fingerprintKey);
+  if (clientUploadId) {
+    localStorage.removeItem(partHashesKey(clientUploadId));
+  }
 }
 
 export async function reserveTask(taskId: string): Promise<Assignment> {

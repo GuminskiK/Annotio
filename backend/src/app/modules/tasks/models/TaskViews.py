@@ -3,14 +3,16 @@ from datetime import datetime
 from typing import Any
 
 from sqlmodel import Field, SQLModel
-from .AssignmentResponseFile import AssignmentResponseFileRead
-from src.app.modules.tasks.models.Tasks import TaskAnswerType, TaskContentType
 from src.app.modules.tasks.models.TaskAssignments import TaskAssignmentStatus
+from src.app.modules.tasks.models.Tasks import TaskAnswerType, TaskContentType
+
+from .AssignmentResponseFile import AssignmentResponseFileRead
 
 
 class TaskResourceView(SQLModel):
     id: uuid.UUID
     original_name: str
+    content_type: str | None
     url: str
 
 

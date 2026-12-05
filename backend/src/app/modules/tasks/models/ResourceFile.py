@@ -12,6 +12,7 @@ class ResourceFileBase(SQLModel):
     task_id: uuid.UUID = Field(foreign_key="task.id", index=True)
     storage_path: str
     original_name: str
+    content_type: str | None = Field(default=None, max_length=255)
     size_bytes: int | None = Field(
         default=None,
         ge=0,

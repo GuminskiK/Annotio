@@ -35,16 +35,26 @@ Uploads use authenticated `/uploads` session APIs to create, inspect, complete,
 and abort multipart sessions. The browser uploads 16 MiB parts directly to S3
 presigned URLs. It persists the session identifier and per-part SHA-256 hashes
 in local storage, so reselecting the same file can resume safely after a reload.
+After creating tasks, the task wizard also saves a per-user recovery record. If
+the upload is interrupted, reopening the wizard prompts for the same files and
+continues on the existing task IDs instead of creating duplicates.
 The default per-file limit is 5 GiB; task resource and response quotas are
 configured separately in backend settings.
+
+In the task wizard, selected files remain in the browser until task creation is
+submitted. Removing a selected file therefore does not leave an object in
+SeaweedFS. Questionnaire tasks pair the `QUESTIONNAIRE` content and response
+types, and may include one optional image or video as reference media. Other
+media task types can queue multiple input files.
 
 File access routes continue to authorize the user and write access logs, then
 redirect to a presigned object URL. Nginx streams S3 requests without buffering,
 so media clients can use byte-range requests for seeking and playback.
 
-Apply the upload-session and file-size schema migration with
-`alembic upgrade head`; Docker Compose runs migrations before starting the
-backend.
+Deleting a task also deletes its completed resource objects and aborts its
+pending multipart uploads. Expired incomplete uploads are aborted by the upload
+cleanup worker. Apply schema changes with `alembic upgrade head`; Docker Compose
+runs migrations before starting the backend.
 
 ## Media annotations
 

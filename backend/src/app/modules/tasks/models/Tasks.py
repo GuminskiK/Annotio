@@ -18,6 +18,7 @@ class TaskContentType (Enum):
     IMAGE = "image"
     VIDEO = "video"
     AUDIO = "audio"
+    QUESTIONNAIRE = "questionnaire"
 
 class TaskAnswerType (Enum):
     TEXT = "text"

@@ -26,7 +26,7 @@ from src.app.modules.tasks.models.TaskAssignments import (
 from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType, TaskContentType
 from src.app.modules.tasks.services.task_crud import (
     _accepted_upload_type,
-    _content_type_prefix,
+    _task_resource_type_matches,
 )
 
 logger = get_logger(__name__)
@@ -110,9 +110,17 @@ async def _get_task_for_upload(
             raise HTTPException(status_code=404, detail="Upload target not found")
         if task.task_content_type == TaskContentType.TEXT:
             raise BadRequestException("Text tasks do not accept resource files")
-        if _content_type_prefix(upload.content_type) != task.task_content_type.value:
+        if not _task_resource_type_matches(
+            task.task_content_type,
+            upload.content_type,
+        ):
+            expected_type = (
+                "image or video"
+                if task.task_content_type == TaskContentType.QUESTIONNAIRE
+                else task.task_content_type.value
+            )
             raise BadRequestException(
-                f"Expected {task.task_content_type.value} files for this task"
+                f"Expected {expected_type} files for this task"
             )
         return task
 
@@ -182,9 +190,14 @@ async def _validate_new_target(
             raise HTTPException(status_code=404, detail="Upload target not found")
         if task.task_content_type == TaskContentType.TEXT:
             raise BadRequestException("Text tasks do not accept resource files")
-        if _content_type_prefix(content_type) != task.task_content_type.value:
+        if not _task_resource_type_matches(task.task_content_type, content_type):
+            expected_type = (
+                "image or video"
+                if task.task_content_type == TaskContentType.QUESTIONNAIRE
+                else task.task_content_type.value
+            )
             raise BadRequestException(
-                f"Expected {task.task_content_type.value} files for this task"
+                f"Expected {expected_type} files for this task"
             )
         resources_result = await session.exec(
             select(ResourceFile).where(ResourceFile.task_id == task.id)
@@ -198,9 +211,14 @@ async def _validate_new_target(
             )
         )
         pending = list(pending_result.all())
-        if len(resources) + len(pending) >= settings.MAX_TASK_UPLOAD_FILES:
+        max_files = (
+            1
+            if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE
+            else settings.MAX_TASK_UPLOAD_FILES
+        )
+        if len(resources) + len(pending) >= max_files:
             raise BadRequestException(
-                f"A task may have at most {settings.MAX_TASK_UPLOAD_FILES} input files"
+                f"A task may have at most {max_files} input files"
             )
         used_bytes = 0
         for resource in resources:
@@ -540,6 +558,7 @@ async def complete_file_upload(
             task_id=upload.task_id,
             storage_path=upload.storage_path,
             original_name=upload.original_name,
+            content_type=upload.content_type,
             size_bytes=upload.size_bytes,
         )
         session.add(resource)

@@ -41,8 +41,19 @@ logger = get_logger(__name__)
 
 
 def _validate_task_definition(task: TaskCreate) -> None:
+    is_questionnaire_answer = task.task_answer_type == TaskAnswerType.QUESTIONNAIRE
+    is_questionnaire_content = task.task_content_type == TaskContentType.QUESTIONNAIRE
+    if is_questionnaire_answer != is_questionnaire_content:
+        raise BadRequestException(
+            "Questionnaire content and response types must be used together"
+        )
+
     if task.task_answer_type == TaskAnswerType.ANNOTATION:
-        if task.task_content_type == TaskContentType.TEXT:
+        if task.task_content_type not in {
+            TaskContentType.IMAGE,
+            TaskContentType.AUDIO,
+            TaskContentType.VIDEO,
+        }:
             raise BadRequestException("Annotation tasks require image, audio, or video content")
         labels = task.data_json.get("annotation_labels")
         if (
@@ -126,6 +137,19 @@ def _accepted_upload_type(content_type: str) -> bool:
 
 def _content_type_prefix(content_type: str) -> str:
     return content_type.lower().split("/", maxsplit=1)[0]
+
+
+def _task_resource_type_matches(
+    task_content_type: TaskContentType,
+    content_type: str,
+) -> bool:
+    content_prefix = _content_type_prefix(content_type)
+    if task_content_type == TaskContentType.QUESTIONNAIRE:
+        return content_prefix in {"image", "video"}
+    return (
+        task_content_type != TaskContentType.TEXT
+        and content_prefix == task_content_type.value
+    )
 
 
 async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):

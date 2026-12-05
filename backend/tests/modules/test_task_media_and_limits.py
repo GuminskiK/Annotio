@@ -385,6 +385,7 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
             ],
         },
         reward=Decimal("1.00"),
+        task_content_type=TaskContentType.QUESTIONNAIRE,
         task_answer_type=TaskAnswerType.QUESTIONNAIRE,
     )
     db_session.add(task)
@@ -431,6 +432,103 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
         )
     )
     assert saved_file.one().question_key == "proof"
+
+
+@pytest.mark.asyncio
+async def test_questionnaire_accepts_one_reference_image_and_exposes_its_type(
+    db_session,
+    requester_user,
+    user,
+    requester_client,
+    authenticated_client,
+    localstack,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={
+            "questions": [
+                {"id": "question", "prompt": "What is shown?", "answer_type": "text"},
+            ],
+        },
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.QUESTIONNAIRE,
+        task_answer_type=TaskAnswerType.QUESTIONNAIRE,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.RESERVED,
+    )
+    db_session.add(assignment)
+    await db_session.commit()
+    await db_session.refresh(assignment)
+
+    await upload_file_via_multipart(
+        requester_client,
+        db_session,
+        localstack,
+        {"purpose": "task_resource", "task_id": str(task.id)},
+        "reference.png",
+        "image/png",
+        b"image-content",
+    )
+
+    second_upload = requester_client.post(
+        "/uploads",
+        json={
+            "client_upload_id": str(uuid4()),
+            "purpose": "task_resource",
+            "task_id": str(task.id),
+            "original_name": "second.png",
+            "content_type": "image/png",
+            "size_bytes": 13,
+        },
+    )
+    assert second_upload.status_code == 400
+
+    view = authenticated_client.get(
+        f"/task_assignments/{assignment.id}/view"
+    )
+    assert view.status_code == 200
+    assert view.json()["task_content_type"] == "questionnaire"
+    assert view.json()["resource_files"][0]["content_type"] == "image/png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "answer_type"),
+    [
+        ("questionnaire", "text"),
+        ("image", "questionnaire"),
+    ],
+)
+async def test_questionnaire_content_and_response_types_must_match(
+    requester_client,
+    requester_user,
+    db_session,
+    content_type,
+    answer_type,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    response = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "reward": "1.00",
+            "task_content_type": content_type,
+            "task_answer_type": answer_type,
+            "data_json": {
+                "questions": [
+                    {"id": "q1", "prompt": "Question", "answer_type": "text"},
+                ],
+            },
+        },
+    )
+    assert response.status_code == 400
 
 
 @pytest.mark.asyncio

@@ -50,6 +50,40 @@ function ResponseFilePreview({ file }: { file: ResponseFile }) {
   );
 }
 
+function QuestionnaireResource({
+  file,
+}: {
+  file: AssignmentView["resource_files"][number];
+}) {
+  if (file.content_type?.startsWith("image/")) {
+    return (
+      <img
+        src={file.url}
+        alt={file.original_name}
+        className="max-h-[28rem] max-w-full rounded-md object-contain"
+      />
+    );
+  }
+  if (file.content_type?.startsWith("video/")) {
+    return (
+      <video
+        controls
+        preload="metadata"
+        src={file.url}
+        className="max-h-[28rem] w-full rounded-md bg-black"
+      />
+    );
+  }
+  if (file.content_type?.startsWith("audio/")) {
+    return <audio controls preload="metadata" src={file.url} className="w-full" />;
+  }
+  return (
+    <a className="text-primary underline" href={file.url} target="_blank" rel="noreferrer">
+      Open {file.original_name}
+    </a>
+  );
+}
+
 export default function TaskAssignmentSurface({
   view,
   review,
@@ -229,45 +263,47 @@ export default function TaskAssignmentSurface({
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-4xl flex-col gap-6 p-6">
-      <Card>
-        <CardHeader><CardTitle>Task content</CardTitle></CardHeader>
-        <CardContent className="space-y-4">
-          <p className="whitespace-pre-wrap text-base">{instruction || "No additional instructions."}</p>
-          {view.task_answer_type !== "annotation" &&
-            view.task_content_type === "image" &&
-            view.resource_files.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex min-h-64 items-center justify-center rounded-lg bg-muted p-3">
-                <img
-                  src={view.resource_files[mediaIndex].url}
-                  alt={view.resource_files[mediaIndex].original_name}
-                  className="max-h-[28rem] max-w-full object-contain"
-                />
-              </div>
-              {view.resource_files.length > 1 && (
-                <div className="flex items-center justify-between">
-                  <Button variant="outline" disabled={mediaIndex === 0} onClick={() => setMediaIndex((index) => index - 1)}>Previous</Button>
-                  <span className="text-sm text-muted-foreground">{mediaIndex + 1} / {view.resource_files.length}</span>
-                  <Button variant="outline" disabled={mediaIndex === view.resource_files.length - 1} onClick={() => setMediaIndex((index) => index + 1)}>Next</Button>
+      {view.task_answer_type !== "questionnaire" && (
+        <Card>
+          <CardHeader><CardTitle>Task content</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <p className="whitespace-pre-wrap text-base">{instruction || "No additional instructions."}</p>
+            {view.task_answer_type !== "annotation" &&
+              view.task_content_type === "image" &&
+              view.resource_files.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex min-h-64 items-center justify-center rounded-lg bg-muted p-3">
+                  <img
+                    src={view.resource_files[mediaIndex].url}
+                    alt={view.resource_files[mediaIndex].original_name}
+                    className="max-h-[28rem] max-w-full object-contain"
+                  />
                 </div>
-              )}
-            </div>
-          )}
-          {view.task_answer_type !== "annotation" &&
-            view.task_content_type === "video" &&
-            view.resource_files.map((file) => (
-            <video key={file.id} className="max-h-[28rem] w-full rounded-lg bg-black" controls preload="metadata" src={file.url} />
-          ))}
-          {view.task_answer_type !== "annotation" &&
-            view.task_content_type === "audio" &&
-            view.resource_files.map((file) => (
-            <div key={file.id} className="space-y-1">
-              <p className="text-sm text-muted-foreground">{file.original_name}</p>
-              <audio className="w-full" controls preload="metadata" src={file.url} />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+                {view.resource_files.length > 1 && (
+                  <div className="flex items-center justify-between">
+                    <Button variant="outline" disabled={mediaIndex === 0} onClick={() => setMediaIndex((index) => index - 1)}>Previous</Button>
+                    <span className="text-sm text-muted-foreground">{mediaIndex + 1} / {view.resource_files.length}</span>
+                    <Button variant="outline" disabled={mediaIndex === view.resource_files.length - 1} onClick={() => setMediaIndex((index) => index + 1)}>Next</Button>
+                  </div>
+                )}
+              </div>
+            )}
+            {view.task_answer_type !== "annotation" &&
+              view.task_content_type === "video" &&
+              view.resource_files.map((file) => (
+              <video key={file.id} className="max-h-[28rem] w-full rounded-lg bg-black" controls preload="metadata" src={file.url} />
+            ))}
+            {view.task_answer_type !== "annotation" &&
+              view.task_content_type === "audio" &&
+              view.resource_files.map((file) => (
+              <div key={file.id} className="space-y-1">
+                <p className="text-sm text-muted-foreground">{file.original_name}</p>
+                <audio className="w-full" controls preload="metadata" src={file.url} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -280,6 +316,15 @@ export default function TaskAssignmentSurface({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
+          {view.task_answer_type === "questionnaire" &&
+            view.resource_files.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium">Reference media</h3>
+                {view.resource_files.map((file) => (
+                  <QuestionnaireResource key={file.id} file={file} />
+                ))}
+              </section>
+            )}
           {view.task_answer_type === "annotation" ? (
             <Suspense fallback={<p className="text-sm text-muted-foreground">Loading annotation tools...</p>}>
               <MediaAnnotationEditor
