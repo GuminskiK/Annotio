@@ -1,3 +1,4 @@
+import axios, { type AxiosResponse } from "axios";
 import { api } from "@/api/axiosClient";
 
 export type TaskContentType = "text" | "image" | "video" | "audio";
@@ -70,6 +71,252 @@ export type ResponseFile = {
   url: string;
 };
 
+type UploadSession = {
+  id: string;
+  status: "pending" | "completed" | "aborted";
+  part_size_bytes: number;
+  uploaded_parts: number[];
+  file_id: string | null;
+};
+
+type UploadResult = {
+  file_id: string;
+  original_name: string;
+  content_type: string;
+  size_bytes: number;
+};
+
+type UploadTarget =
+  | { purpose: "task_resource"; task_id: string }
+  | {
+      purpose: "assignment_response";
+      assignment_id: string;
+      question_key: string;
+    };
+
+async function uploadKey(file: File, target: UploadTarget): Promise<string> {
+  const identity = JSON.stringify([
+    target,
+    file.name,
+    file.size,
+    file.lastModified,
+    file.type,
+  ]);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(identity),
+  );
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `annotio:upload:v1:${fingerprint}`;
+}
+
+const partHashesKey = (clientUploadId: string) =>
+  `annotio:upload:parts:v1:${clientUploadId}`;
+
+function readPartHashes(clientUploadId: string): Record<string, string> {
+  const stored = localStorage.getItem(partHashesKey(clientUploadId));
+  return stored ? (JSON.parse(stored) as Record<string, string>) : {};
+}
+
+async function hashPart(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function getFileContentType(file: File): string {
+  if (file.type) return file.type;
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const contentTypes: Record<string, string> = {
+    aac: "audio/aac",
+    flac: "audio/flac",
+    gif: "image/gif",
+    jpeg: "image/jpeg",
+    jpg: "image/jpeg",
+    m4a: "audio/mp4",
+    mp3: "audio/mpeg",
+    mp4: "video/mp4",
+    pdf: "application/pdf",
+    png: "image/png",
+    wav: "audio/wav",
+    webm: "video/webm",
+    webp: "image/webp",
+  };
+  return contentTypes[extension || ""] || "application/octet-stream";
+}
+
+function uploadPart(url: string, blob: Blob, onProgress: (loaded: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`Part upload failed with status ${xhr.status}`));
+    };
+    xhr.onerror = () => reject(new Error("Part upload failed due to a network error"));
+    xhr.onabort = () => reject(new Error("Part upload was canceled"));
+    xhr.send(blob);
+  });
+}
+
+async function uploadResumableFile(
+  file: File,
+  target: UploadTarget,
+  onProgress: (percentage: number) => void = () => {},
+  restarted = false,
+): Promise<UploadResult> {
+  if (file.size < 1) throw new Error("Empty files cannot be uploaded.");
+
+  const fingerprintKey = await uploadKey(file, target);
+  const contentType = getFileContentType(file);
+  const clientUploadId =
+    localStorage.getItem(fingerprintKey) || crypto.randomUUID();
+  localStorage.setItem(fingerprintKey, clientUploadId);
+
+  let response: AxiosResponse<UploadSession>;
+  try {
+    response = await api.post<UploadSession>("/api/uploads", {
+      client_upload_id: clientUploadId,
+      ...target,
+      original_name: file.name,
+      content_type: contentType,
+      size_bytes: file.size,
+    });
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 410 && !restarted) {
+      localStorage.removeItem(fingerprintKey);
+      localStorage.removeItem(partHashesKey(clientUploadId));
+      return uploadResumableFile(file, target, onProgress, true);
+    }
+    throw error;
+  }
+  const upload = response.data;
+  const cleanup = () => {
+    localStorage.removeItem(fingerprintKey);
+    localStorage.removeItem(partHashesKey(clientUploadId));
+  };
+  if (upload.status === "completed" && upload.file_id) {
+    cleanup();
+    return {
+      file_id: upload.file_id,
+      original_name: file.name,
+      content_type: contentType,
+      size_bytes: file.size,
+    };
+  }
+
+  const partCount = Math.ceil(file.size / upload.part_size_bytes);
+  const existingParts = new Set(upload.uploaded_parts);
+  const hashes = readPartHashes(clientUploadId);
+  const pendingParts: number[] = [];
+  let uploadedBytes = 0;
+
+  for (let partNumber = 1; partNumber <= partCount; partNumber += 1) {
+    const start = (partNumber - 1) * upload.part_size_bytes;
+    const end = Math.min(start + upload.part_size_bytes, file.size);
+    const part = file.slice(start, end);
+    const hash = existingParts.has(partNumber)
+      ? await hashPart(part)
+      : undefined;
+    if (hash && hashes[String(partNumber)] === hash) {
+      uploadedBytes += part.size;
+    } else {
+      pendingParts.push(partNumber);
+    }
+  }
+  onProgress((uploadedBytes / file.size) * 100);
+
+  for (let offset = 0; offset < pendingParts.length; offset += 32) {
+    const batch = pendingParts.slice(offset, offset + 32);
+    const urlsResponse = await api.post<{ parts: { part_number: number; url: string }[] }>(
+      `/api/uploads/${upload.id}/part-urls`,
+      { part_numbers: batch },
+    );
+    const urlByPart = new Map(
+      urlsResponse.data.parts.map((part) => [part.part_number, part.url]),
+    );
+    let nextIndex = 0;
+    const batchLoaded = new Map<number, number>();
+    const workers = Array.from(
+      { length: Math.min(4, batch.length) },
+      async () => {
+        while (nextIndex < batch.length) {
+          const index = nextIndex;
+          nextIndex += 1;
+          const partNumber = batch[index];
+          const start = (partNumber - 1) * upload.part_size_bytes;
+          const part = file.slice(
+            start,
+            Math.min(start + upload.part_size_bytes, file.size),
+          );
+          const hash = await hashPart(part);
+          const url = urlByPart.get(partNumber);
+          if (!url) throw new Error("The server did not return a URL for an upload part.");
+          await uploadPart(url, part, (loaded) => {
+            batchLoaded.set(partNumber, loaded);
+            const batchUploaded = Array.from(batchLoaded.values()).reduce(
+              (sum, current) => sum + current,
+              0,
+            );
+            onProgress(
+              Math.min(
+                100,
+                ((uploadedBytes + batchUploaded) / file.size) * 100,
+              ),
+            );
+          });
+          hashes[String(partNumber)] = hash;
+          localStorage.setItem(partHashesKey(clientUploadId), JSON.stringify(hashes));
+          batchLoaded.set(partNumber, part.size);
+          const batchUploaded = Array.from(batchLoaded.values()).reduce(
+            (sum, current) => sum + current,
+            0,
+          );
+          onProgress(((uploadedBytes + batchUploaded) / file.size) * 100);
+        }
+      },
+    );
+    const workerResults = await Promise.allSettled(workers);
+    const failedWorker = workerResults.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failedWorker) {
+      throw failedWorker.reason instanceof Error
+        ? failedWorker.reason
+        : new Error("A multipart upload part failed.");
+    }
+    uploadedBytes += Array.from(batchLoaded.values()).reduce(
+      (sum, current) => sum + current,
+      0,
+    );
+  }
+
+  const completed = await api.post<UploadResult>(
+    `/api/uploads/${upload.id}/complete`,
+  );
+  cleanup();
+  onProgress(100);
+  return completed.data;
+}
+
+export async function uploadTaskFile(
+  taskId: string,
+  file: File,
+  onProgress?: (percentage: number) => void,
+): Promise<UploadResult> {
+  return uploadResumableFile(
+    file,
+    { purpose: "task_resource", task_id: taskId },
+    onProgress,
+  );
+}
+
 export async function reserveTask(taskId: string): Promise<Assignment> {
   const response = await api.post("/api/task_assignments/reserve", { task_id: taskId });
   return response.data;
@@ -89,16 +336,25 @@ export async function uploadAssignmentResponseFile(
   assignmentId: string,
   questionKey: string,
   file: File,
+  onProgress?: (percentage: number) => void,
 ): Promise<ResponseFile> {
-  const formData = new FormData();
-  formData.append("question_key", questionKey);
-  formData.append("file", file);
-  const response = await api.post(
-    `/api/task_assignments/${assignmentId}/response-files`,
-    formData,
-    { headers: { "Content-Type": "multipart/form-data" } },
+  const uploaded = await uploadResumableFile(
+    file,
+    {
+      purpose: "assignment_response",
+      assignment_id: assignmentId,
+      question_key: questionKey,
+    },
+    onProgress,
   );
-  return response.data;
+  return {
+    id: uploaded.file_id,
+    question_key: questionKey,
+    original_name: uploaded.original_name,
+    content_type: uploaded.content_type,
+    size_bytes: uploaded.size_bytes,
+    url: `/api/task_assignments/${assignmentId}/response-files/${uploaded.file_id}`,
+  };
 }
 
 export async function reviewAssignment(assignmentId: string, action: "accept" | "reject") {
@@ -175,42 +431,8 @@ export async function createTask(payload: Omit<Task, "id" | "owner_id">): Promis
 }
 
 export async function createBulkTasks(
-  payload: Omit<Task, "id" | "owner_id" | "data_json"> & {
-    instruction: string;
-    options: string[];
-    unlimited_worker_assignments: boolean;
-  },
-  files: File[],
+  payload: Omit<Task, "id" | "owner_id"> & { file_count: number },
 ): Promise<Task[]> {
-  const formData = new FormData();
-  formData.append("campaign_id", payload.campaign_id);
-  formData.append("reward", payload.reward);
-  formData.append("time_limit_minutes", String(payload.time_limit_minutes));
-  formData.append("required_assignments", String(payload.required_assignments));
-  formData.append(
-    "max_assignments_per_worker",
-    String(payload.max_assignments_per_worker ?? 1),
-  );
-  formData.append(
-    "unlimited_worker_assignments",
-    String(payload.unlimited_worker_assignments),
-  );
-  formData.append("task_content_type", payload.task_content_type);
-  formData.append("task_answer_type", payload.task_answer_type);
-  formData.append("instruction", payload.instruction);
-  formData.append("options", payload.options.join("\n"));
-  files.forEach((file) => formData.append("files", file));
-  const response = await api.post("/api/tasks/bulk", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
-  return response.data;
-}
-
-export async function uploadTaskFiles(taskId: string, files: File[]) {
-  const formData = new FormData();
-  files.forEach((file) => formData.append("files", file));
-  const response = await api.post(`/api/tasks/${taskId}/files`, formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
+  const response = await api.post("/api/tasks/bulk", payload);
   return response.data;
 }

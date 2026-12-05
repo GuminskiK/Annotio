@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlmodel import select
-
 from src.app.modules.auth.models.Users import User
 from src.app.modules.campaigns.models.Campaigns import (
     AcceptanceStrategy,
@@ -11,12 +11,16 @@ from src.app.modules.campaigns.models.Campaigns import (
     CampaignStatus,
 )
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
+from src.app.modules.tasks.models.FileUpload import FileUploadSession
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType
+from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType, TaskContentType
+from src.app.modules.tasks.services.file_upload_worker import (
+    cleanup_expired_uploads_once,
+)
 
 
 async def create_campaign(db_session, requester_user: User) -> Campaign:
@@ -30,6 +34,40 @@ async def create_campaign(db_session, requester_user: User) -> Campaign:
     await db_session.commit()
     await db_session.refresh(campaign)
     return campaign
+
+
+async def upload_file_via_multipart(
+    client,
+    db_session,
+    storage,
+    target: dict,
+    filename: str,
+    content_type: str,
+    data: bytes,
+) -> dict:
+    client_upload_id = uuid4()
+    response = client.post(
+        "/uploads",
+        json={
+            "client_upload_id": str(client_upload_id),
+            **target,
+            "original_name": filename,
+            "content_type": content_type,
+            "size_bytes": len(data),
+        },
+    )
+    assert response.status_code == 200
+    upload = response.json()
+    session_result = await db_session.exec(
+        select(FileUploadSession).where(
+            FileUploadSession.client_upload_id == client_upload_id
+        )
+    )
+    stored_session = session_result.one()
+    storage.add_uploaded_part(stored_session.multipart_upload_id, 1, data)
+    completed = client.post(f"/uploads/{upload['id']}/complete")
+    assert completed.status_code == 200
+    return completed.json()
 
 
 @pytest.mark.asyncio
@@ -140,18 +178,24 @@ async def test_file_answer_is_submitted_and_available_to_reviewer(
     await db_session.commit()
     await db_session.refresh(assignment)
 
-    upload_response = authenticated_client.post(
-        f"/task_assignments/{assignment.id}/response-files",
-        data={"question_key": "answer"},
-        files={"file": ("answer.png", b"sample-image-bytes", "image/png")},
+    response_file = await upload_file_via_multipart(
+        authenticated_client,
+        db_session,
+        localstack,
+        {
+            "purpose": "assignment_response",
+            "assignment_id": str(assignment.id),
+            "question_key": "answer",
+        },
+        "answer.png",
+        "image/png",
+        b"sample-image-bytes",
     )
-    assert upload_response.status_code == 200
-    response_file = upload_response.json()
     assert response_file["content_type"] == "image/png"
 
     submit_response = authenticated_client.post(
         f"/task_assignments/submit/{assignment.token}",
-        json={"answer": [response_file["id"]]},
+        json={"answer": [response_file["file_id"]]},
     )
     assert submit_response.status_code == 200
     assert submit_response.json()["status"] == "SUBMITTED"
@@ -160,15 +204,159 @@ async def test_file_answer_is_submitted_and_available_to_reviewer(
         f"/task_assignments/{assignment.id}/view"
     )
     assert review_view.status_code == 200
-    assert review_view.json()["result_files"][0]["id"] == response_file["id"]
+    assert review_view.json()["result_files"][0]["id"] == response_file["file_id"]
 
-    download = requester_client.get(response_file["url"].replace("/api", "", 1))
-    assert download.status_code == 200
-    assert download.content == b"sample-image-bytes"
-    assert download.headers["content-type"] == "image/png"
+    download = requester_client.get(
+        response_file["url"].replace("/api", "", 1),
+        follow_redirects=False,
+    )
+    saved_file = await db_session.exec(select(AssignmentResponseFile))
+    assert download.status_code == 307
+    assert download.headers["location"] == (
+        f"https://storage.local/{saved_file.one().storage_path}"
+    )
 
     saved_files = await db_session.exec(select(AssignmentResponseFile))
     assert len(saved_files.all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_multipart_upload_resumes_parts_and_restricts_session_access(
+    db_session,
+    requester_user,
+    user,
+    requester_client,
+    authenticated_client,
+    localstack,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={"instruction": "Upload an image"},
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.IMAGE,
+    )
+    db_session.add(task)
+    await db_session.commit()
+
+    client_upload_id = uuid4()
+    request_data = {
+        "client_upload_id": str(client_upload_id),
+        "purpose": "task_resource",
+        "task_id": str(task.id),
+        "original_name": "sample.png",
+        "content_type": "image/png",
+        "size_bytes": 6,
+    }
+    initial = requester_client.post("/uploads", json=request_data)
+    assert initial.status_code == 200
+    upload_id = initial.json()["id"]
+
+    forbidden = authenticated_client.get(f"/uploads/{upload_id}")
+    assert forbidden.status_code == 404
+
+    session_result = await db_session.exec(
+        select(FileUploadSession).where(
+            FileUploadSession.client_upload_id == client_upload_id
+        )
+    )
+    stored_session = session_result.one()
+    localstack.add_uploaded_part(stored_session.multipart_upload_id, 1, b"image!")
+
+    resumed = requester_client.post("/uploads", json=request_data)
+    assert resumed.status_code == 200
+    assert resumed.json()["id"] == upload_id
+    assert resumed.json()["uploaded_parts"] == [1]
+
+    completed = requester_client.post(f"/uploads/{upload_id}/complete")
+    assert completed.status_code == 200
+    resource_result = await db_session.exec(
+        select(ResourceFile).where(ResourceFile.task_id == task.id)
+    )
+    assert resource_result.one().size_bytes == 6
+
+
+@pytest.mark.asyncio
+async def test_multipart_upload_completion_rejects_missing_parts(
+    db_session,
+    requester_user,
+    requester_client,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={"instruction": "Upload an image"},
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.IMAGE,
+    )
+    db_session.add(task)
+    await db_session.commit()
+
+    initial = requester_client.post(
+        "/uploads",
+        json={
+            "client_upload_id": str(uuid4()),
+            "purpose": "task_resource",
+            "task_id": str(task.id),
+            "original_name": "missing.png",
+            "content_type": "image/png",
+            "size_bytes": 6,
+        },
+    )
+    assert initial.status_code == 200
+
+    completed = requester_client.post(f"/uploads/{initial.json()['id']}/complete")
+    assert completed.status_code == 400
+    assert "missing" in completed.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_upload_worker_aborts_expired_multipart_sessions(
+    db_session,
+    requester_user,
+    requester_client,
+    localstack,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={"instruction": "Upload an image"},
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.IMAGE,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    storage_path = f"tasks/{task.id}/expired.png"
+    multipart_id = await localstack.create_multipart_upload(
+        storage_path,
+        "image/png",
+    )
+    upload = FileUploadSession(
+        user_id=requester_user.id,
+        client_upload_id=uuid4(),
+        purpose="task_resource",
+        task_id=task.id,
+        storage_path=storage_path,
+        multipart_upload_id=multipart_id,
+        original_name="expired.png",
+        content_type="image/png",
+        size_bytes=6,
+        part_size_bytes=16 * 1024 * 1024,
+        status="pending",
+        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+    )
+    db_session.add(upload)
+    await db_session.commit()
+
+    cleaned_count = await cleanup_expired_uploads_once()
+
+    assert cleaned_count == 1
+    await db_session.refresh(upload)
+    assert upload.status == "aborted"
+    assert multipart_id not in localstack.multipart_uploads
 
 
 @pytest.mark.asyncio
@@ -177,6 +365,7 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
     requester_user,
     user,
     authenticated_client,
+    localstack,
 ):
     campaign = await create_campaign(db_session, requester_user)
     task = Task(
@@ -209,12 +398,19 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
     await db_session.commit()
     await db_session.refresh(assignment)
 
-    upload_response = authenticated_client.post(
-        f"/task_assignments/{assignment.id}/response-files",
-        data={"question_key": "proof"},
-        files={"file": ("proof.pdf", b"pdf-content", "application/pdf")},
+    upload_response = await upload_file_via_multipart(
+        authenticated_client,
+        db_session,
+        localstack,
+        {
+            "purpose": "assignment_response",
+            "assignment_id": str(assignment.id),
+            "question_key": "proof",
+        },
+        "proof.pdf",
+        "application/pdf",
+        b"pdf-content",
     )
-    assert upload_response.status_code == 200
 
     response = authenticated_client.post(
         f"/task_assignments/submit/{assignment.token}",
@@ -222,7 +418,7 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
             "answers": {
                 "name": "Worker",
                 "rating": "good",
-                "proof": [upload_response.json()["id"]],
+                "proof": [upload_response["file_id"]],
             }
         },
     )
@@ -248,22 +444,20 @@ async def test_bulk_task_creation_pairs_one_uploaded_file_with_each_task(
 
     response = requester_client.post(
         "/tasks/bulk",
-        data={
+        json={
             "campaign_id": str(campaign.id),
             "reward": "1.00",
-            "time_limit_minutes": "30",
-            "required_assignments": "1",
-            "max_assignments_per_worker": "1",
-            "unlimited_worker_assignments": "false",
+            "time_limit_minutes": 30,
+            "required_assignments": 1,
+            "max_assignments_per_worker": 1,
             "task_content_type": "image",
             "task_answer_type": "text",
-            "instruction": "Describe this image",
-            "options": "",
+            "data_json": {
+                "instruction": "Describe this image",
+                "options": [],
+            },
+            "file_count": 2,
         },
-        files=[
-            ("files", ("one.png", b"image-one", "image/png")),
-            ("files", ("two.png", b"image-two", "image/png")),
-        ],
     )
 
     assert response.status_code == 201
@@ -271,7 +465,29 @@ async def test_bulk_task_creation_pairs_one_uploaded_file_with_each_task(
     assert len(created_tasks) == 2
     resources = await db_session.exec(select(ResourceFile))
     saved_resources = resources.all()
+    assert saved_resources == []
+    for task, file_name, data in zip(
+        created_tasks,
+        ("one.png", "two.png"),
+        (b"image-one", b"image-two"),
+    ):
+        await upload_file_via_multipart(
+            requester_client,
+            db_session,
+            localstack,
+            {"purpose": "task_resource", "task_id": task["id"]},
+            file_name,
+            "image/png",
+            data,
+        )
+
+    resources = await db_session.exec(select(ResourceFile))
+    saved_resources = resources.all()
     assert len(saved_resources) == 2
+    assert {resource.size_bytes for resource in saved_resources} == {
+        len(b"image-one"),
+        len(b"image-two"),
+    }
     assert {str(resource.task_id) for resource in saved_resources} == {
         task["id"] for task in created_tasks
     }

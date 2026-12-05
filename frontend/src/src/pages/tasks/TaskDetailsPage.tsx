@@ -45,24 +45,18 @@ export default function TaskDetailsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <Button variant="ghost" onClick={() => navigate("/my-tasks")}>← My tasks</Button>
       <Card>
-        <CardHeader><CardTitle className="text-2xl">{String(task.data_json.instruction || "Task details")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-3xl">{String(task.data_json.instruction || "Task details")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <p><span className="text-muted-foreground">Reward:</span> {task.reward}</p>
-          <p><span className="text-muted-foreground">Time limit:</span> {task.time_limit_minutes} min</p>
-          <p><span className="text-muted-foreground">Required submissions:</span> {task.required_assignments}</p>
-          <p><span className="text-muted-foreground">Per-user limit:</span> {task.max_assignments_per_worker ?? "Unlimited"}</p>
-          <p><span className="text-muted-foreground">Content type:</span> {task.task_content_type}</p>
-          <p><span className="text-muted-foreground">Response type:</span> {task.task_answer_type}</p>
-          <p><span className="text-muted-foreground">Campaign:</span>{" "}
-            <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
-              {task.campaign_id}
-            </button>
-          </p>
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Reward: {task.reward}</span> 
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Time limit: {task.time_limit_minutes} min</span> 
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Required submissions: {task.required_assignments}</span> 
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Per-user limit: {task.max_assignments_per_worker ?? "Unlimited"}</span> 
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Content type: {task.task_content_type}</span> 
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Response type: {task.task_answer_type}</span>
+          
           {Array.isArray(task.data_json.options) && (
             <div className="sm:col-span-2">
-              <p className="mb-1 text-muted-foreground">Options</p>
               <ul className="list-inside list-disc">
                 {task.data_json.options.map((option, index) => <li key={index}>{String(option)}</li>)}
               </ul>
@@ -80,16 +74,21 @@ export default function TaskDetailsPage() {
           )}
         </CardContent>
       </Card>
+      <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Campaign:</span>{" "}
+        <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
+          {task.campaign_id}
+        </button>
+
       {stats && (
         <Card>
-          <CardHeader><CardTitle>Completion progress</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-2xl">Completion progress</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <p>Accepted: {stats.accepted_assignments} / {stats.required_assignments}</p>
-            <p>Pending review: {stats.submitted_assignments}</p>
-            <p>Reserved: {stats.reserved_assignments}</p>
-            <p>Rejected: {stats.rejected_assignments}</p>
-            <p>Expired: {stats.expired_assignments}</p>
-            <p>Progress: {stats.progress_percentage.toFixed(1)}%</p>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Accepted: {stats.accepted_assignments} / {stats.required_assignments}</span>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Pending review: {stats.submitted_assignments}</span>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Reserved: {stats.reserved_assignments}</span>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Rejected: {stats.rejected_assignments}</span>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Expired: {stats.expired_assignments}</span>
+            <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Progress: {stats.progress_percentage.toFixed(1)}%</span>
           </CardContent>
         </Card>
       )}

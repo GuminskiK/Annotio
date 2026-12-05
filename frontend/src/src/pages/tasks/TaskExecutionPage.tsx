@@ -34,8 +34,20 @@ export default function TaskExecutionPage() {
     <TaskAssignmentSurface
       view={view}
       review={false}
-      onSubmit={async (answer, filesByQuestion) => {
+      onSubmit={async (answer, filesByQuestion, onProgress) => {
         const submission = { ...answer };
+        const files = Object.values(filesByQuestion).flat();
+        const totalBytes = files.reduce((total, file) => total + file.size, 0);
+        let completedBytes = 0;
+        const reportProgress = (file: File, percentage: number) => {
+          onProgress(
+            totalBytes === 0
+              ? 100
+              : ((completedBytes + (file.size * percentage) / 100) /
+                  totalBytes) *
+                  100,
+          );
+        };
         if (view.task_answer_type === "questionnaire") {
           const submittedAnswers = {
             ...((submission.answers || {}) as Record<string, unknown>),
@@ -48,8 +60,10 @@ export default function TaskExecutionPage() {
                   view.assignment_id,
                   questionKey,
                   file,
+                  (percentage) => reportProgress(file, percentage),
                 ),
               );
+              completedBytes += file.size;
             }
             if (uploaded.length > 0) {
               submittedAnswers[questionKey] = uploaded.map((file) => file.id);
@@ -64,8 +78,10 @@ export default function TaskExecutionPage() {
                 view.assignment_id,
                 "answer",
                 file,
+                (percentage) => reportProgress(file, percentage),
               ),
             );
+            completedBytes += file.size;
           }
           if (uploaded.length > 0) {
             submission.answer = uploaded.map((file) => file.id);

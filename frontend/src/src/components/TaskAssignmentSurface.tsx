@@ -16,6 +16,7 @@ interface TaskAssignmentSurfaceProps {
   onSubmit: (
     answer: Record<string, unknown>,
     files: AnswerFiles,
+    onProgress: (percentage: number) => void,
   ) => Promise<void>;
   onReview?: (action: "accept" | "reject") => Promise<void>;
 }
@@ -68,11 +69,13 @@ export default function TaskAssignmentSurface({
   const [mediaIndex, setMediaIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   useEffect(() => {
     setAnswers(initialAnswers);
     setAnswerFiles({});
     setMediaIndex(0);
+    setUploadProgress(null);
   }, [initialAnswers, view.assignment_id]);
 
   const updateAnswer = (key: string, value: AnswerValue) =>
@@ -119,12 +122,13 @@ export default function TaskAssignmentSurface({
     }
     setSubmitting(true);
     setSubmitError("");
+    setUploadProgress(null);
     try {
       const payload =
         view.task_answer_type === "questionnaire"
           ? { answers: { ...answers } }
           : { answer: answers.answer ?? "" };
-      await onSubmit(payload, answerFiles);
+      await onSubmit(payload, answerFiles, setUploadProgress);
     } catch {
       setSubmitError("Could not submit your response. Check the files and try again.");
     } finally {
@@ -194,7 +198,7 @@ export default function TaskAssignmentSurface({
           disabled={review}
           onChange={(event) => setFiles(key, event.target.files)}
         />
-        <p className="text-xs text-muted-foreground">Up to 10 files per question, 50 MB each, and 250 MB per task.</p>
+        <p className="text-xs text-muted-foreground">Up to 10 files per question and 5 GB total per response.</p>
         {(answerFiles[key] || []).map((file) => (
           <p key={`${file.name}-${file.lastModified}`} className="text-xs text-muted-foreground">
             {file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB
@@ -273,6 +277,19 @@ export default function TaskAssignmentSurface({
 
           {!review && submitError && (
             <p className="text-sm text-destructive">{submitError}</p>
+          )}
+          {!review && uploadProgress !== null && (
+            <div className="space-y-1">
+              <progress
+                className="w-full"
+                max={100}
+                value={uploadProgress}
+                aria-label="Response upload progress"
+              />
+              <p className="text-xs text-muted-foreground">
+                Uploading response files: {Math.round(uploadProgress)}%
+              </p>
+            </div>
           )}
           <div className="flex justify-end gap-3">
             {review ? (

@@ -1,16 +1,15 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import RedirectResponse
 from sqlmodel import select
-
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
+from src.app.modules.auth.models.Users import Role
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
-from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentHistoryRead,
     AssignmentStats,
@@ -41,7 +40,6 @@ from src.app.modules.tasks.services.task_assignment_service import (
     fetch_task_assignment_view,
     reserve_task,
     submit_task_assignment,
-    upload_assignment_response_file,
 )
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
@@ -119,7 +117,6 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
     resource = await fetch_task_assignment_view(session, assignment_id, access_user_id, resource_id=resource_id)
     if not isinstance(resource, str):
         raise HTTPException(status_code=404, detail="Resource not found")
-    data, content_type = await object_storage.download(resource)
     session.add(
         AccessLog(
             file_id=resource_id,
@@ -128,22 +125,9 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
         )
     )
     await session.commit()
-    return Response(content=data, media_type=content_type)
-
-@router.post("/{assignment_id}/response-files")
-async def post_assignment_response_file(
-    session: db_session,
-    user: CurrentUser,
-    assignment_id: UUID,
-    question_key: str = Form("answer", max_length=100),
-    file: UploadFile = File(...),
-):
-    return await upload_assignment_response_file(
-        session,
-        assignment_id,
-        user.user_id,
-        question_key,
-        file,
+    return RedirectResponse(
+        await object_storage.presigned_download_url(resource),
+        status_code=307,
     )
 
 
@@ -172,7 +156,6 @@ async def get_assignment_response_file(
     response_file = file_result.one_or_none()
     if response_file is None:
         raise HTTPException(status_code=404, detail="Response file not found")
-    data, content_type = await object_storage.download(response_file.storage_path)
     session.add(
         AccessLog(
             file_id=response_file.id,
@@ -181,10 +164,9 @@ async def get_assignment_response_file(
         )
     )
     await session.commit()
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={"Content-Disposition": "inline"},
+    return RedirectResponse(
+        await object_storage.presigned_download_url(response_file.storage_path),
+        status_code=307,
     )
 
 @router.post("/{token}", response_model=TaskAssignmentRead)

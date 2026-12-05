@@ -1,8 +1,11 @@
 from typing import Any
 from uuid import uuid4
+
+import pytest
+from botocore.exceptions import ClientError
 from src.app.core.storage import object_storage
 from src.app.modules.auth.services.email_service import fm
-import pytest
+
 
 class FakeAsyncRedis:
     def __init__(self) -> None:
@@ -88,6 +91,9 @@ class FakeMailpit:
 class FakeObjectStorage:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.multipart_uploads: dict[
+            str, tuple[str, str, dict[int, tuple[bytes, str]]]
+        ] = {}
 
     async def ensure_bucket(self) -> None:
         return None
@@ -102,6 +108,82 @@ class FakeObjectStorage:
 
     async def delete(self, object_name: str) -> None:
         self.objects.pop(object_name, None)
+
+    async def create_multipart_upload(
+        self,
+        object_name: str,
+        content_type: str,
+    ) -> str:
+        upload_id = str(uuid4())
+        self.multipart_uploads[upload_id] = (object_name, content_type, {})
+        return upload_id
+
+    async def presign_upload_part(
+        self,
+        object_name: str,
+        upload_id: str,
+        part_number: int,
+    ) -> str:
+        return f"https://storage.local/{upload_id}/{object_name}/{part_number}"
+
+    async def list_uploaded_parts(
+        self,
+        object_name: str,
+        upload_id: str,
+    ) -> list[dict[str, int | str]]:
+        upload = self.multipart_uploads.get(upload_id)
+        if upload is None or upload[0] != object_name:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchUpload"}},
+                "ListParts",
+            )
+        return [
+            {
+                "part_number": part_number,
+                "size_bytes": len(data),
+                "etag": etag,
+            }
+            for part_number, (data, etag) in sorted(upload[2].items())
+        ]
+
+    def add_uploaded_part(self, upload_id: str, part_number: int, data: bytes) -> None:
+        self.multipart_uploads[upload_id][2][part_number] = (
+            data,
+            f'"part-{part_number}-{len(data)}"',
+        )
+
+    async def complete_multipart_upload(
+        self,
+        object_name: str,
+        upload_id: str,
+        parts: list[dict[str, int | str]],
+    ) -> None:
+        upload = self.multipart_uploads[upload_id]
+        if upload[0] != object_name:
+            raise ValueError("Multipart upload object key mismatch")
+        content = bytearray()
+        for requested_part in parts:
+            part_number = int(requested_part["part_number"])
+            data, etag = upload[2][part_number]
+            if str(requested_part["etag"]) != etag:
+                raise ValueError("Multipart part ETag mismatch")
+            content.extend(data)
+        self.objects[object_name] = (bytes(content), upload[1])
+        del self.multipart_uploads[upload_id]
+
+    async def abort_multipart_upload(self, object_name: str, upload_id: str) -> None:
+        upload = self.multipart_uploads.get(upload_id)
+        if upload is not None and upload[0] == object_name:
+            del self.multipart_uploads[upload_id]
+
+    async def head_object(self, object_name: str) -> dict[str, object]:
+        stored_object = self.objects.get(object_name)
+        if stored_object is None:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {"ContentLength": len(stored_object[0])}
+
+    async def presigned_download_url(self, object_name: str) -> str:
+        return f"https://storage.local/{object_name}"
 
 
 @pytest.fixture
@@ -123,6 +205,37 @@ def localstack(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStorage:
     monkeypatch.setattr(object_storage, "upload", fake.upload)
     monkeypatch.setattr(object_storage, "download", fake.download)
     monkeypatch.setattr(object_storage, "delete", fake.delete)
+    monkeypatch.setattr(
+        object_storage,
+        "create_multipart_upload",
+        fake.create_multipart_upload,
+    )
+    monkeypatch.setattr(
+        object_storage,
+        "presign_upload_part",
+        fake.presign_upload_part,
+    )
+    monkeypatch.setattr(
+        object_storage,
+        "list_uploaded_parts",
+        fake.list_uploaded_parts,
+    )
+    monkeypatch.setattr(
+        object_storage,
+        "complete_multipart_upload",
+        fake.complete_multipart_upload,
+    )
+    monkeypatch.setattr(
+        object_storage,
+        "abort_multipart_upload",
+        fake.abort_multipart_upload,
+    )
+    monkeypatch.setattr(object_storage, "head_object", fake.head_object)
+    monkeypatch.setattr(
+        object_storage,
+        "presigned_download_url",
+        fake.presigned_download_url,
+    )
     return fake
 
 

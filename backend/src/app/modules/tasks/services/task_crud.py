@@ -1,21 +1,26 @@
-from uuid import UUID
 from decimal import Decimal
 from typing import Any, cast
-from fastapi import UploadFile
+from uuid import UUID
 
 from sqlalchemy import asc, desc, or_
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
+from src.app.core.config import settings
 from src.app.core.exceptions import (
+    BadRequestException,
+    CampaignIDRequiredException,
+    CampaignNotDraft,
+    CampaignNotFoundException,
     RewardTooLowException,
     TaskAlreadyHaveAssignmentException,
     TaskNotFoundException,
-    CampaignIDRequiredException,
-    CampaignNotFoundException,
-    CampaignNotDraft,
-    TimeLimitTooShortException
+    TimeLimitTooShortException,
 )
+from src.app.core.logger import get_logger
+from src.app.core.storage import object_storage
+from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
+from src.app.modules.tasks.models.FileUpload import FileUploadSession
+from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TASK_SLOT_OCCUPYING_STATUSES,
     TaskAssignment,
@@ -23,18 +28,14 @@ from src.app.modules.tasks.models.TaskAssignments import (
 )
 from src.app.modules.tasks.models.Tasks import (
     Task,
-    TaskContentType,
     TaskAnswerType,
+    TaskBulkCreate,
+    TaskContentType,
     TaskCreate,
     TaskListItem,
     TaskPage,
     TaskUpdate,
 )
-from src.app.core.storage import object_storage
-from src.app.modules.tasks.models.ResourceFile import ResourceFile
-from src.app.core.config import settings
-from src.app.core.logger import get_logger
-from src.app.core.exceptions import BadRequestException
 
 logger = get_logger(__name__)
 
@@ -107,20 +108,6 @@ def _content_type_prefix(content_type: str) -> str:
     return content_type.lower().split("/", maxsplit=1)[0]
 
 
-async def _read_task_upload(file: UploadFile) -> tuple[bytes, str, str]:
-    if not file.filename:
-        raise BadRequestException("Uploaded files must have a filename")
-    content_type = file.content_type or "application/octet-stream"
-    if not _accepted_upload_type(content_type):
-        raise BadRequestException("Only image, audio, video, and PDF files are allowed")
-    data = await file.read(settings.MAX_UPLOAD_FILE_SIZE_BYTES + 1)
-    if len(data) > settings.MAX_UPLOAD_FILE_SIZE_BYTES:
-        raise BadRequestException(
-            f"Files must be no larger than {settings.MAX_UPLOAD_FILE_SIZE_BYTES} bytes"
-        )
-    return data, content_type, file.filename
-
-
 async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
 
     _validate_task_definition(task)
@@ -162,85 +149,16 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
     return db_task
 
 
-async def upload_task_files(
-    session: AsyncSession,
-    task_id: UUID,
-    owner_id: UUID,
-    files: list[UploadFile],
-) -> list[ResourceFile]:
-    result = await session.exec(
-        select(Task).where(Task.id == task_id, Task.owner_id == owner_id)
-    )
-    task = result.one_or_none()
-    if task is None:
-        raise TaskNotFoundException()
-
-    if task.task_content_type == TaskContentType.TEXT:
-        logger.warning("task_resource_upload_rejected_text_task", task_id=str(task_id), owner_id=str(owner_id))
-        raise BadRequestException("Text tasks do not accept resource files")
-    if len(files) > settings.MAX_TASK_UPLOAD_FILES:
-        raise BadRequestException(
-            f"A task may have at most {settings.MAX_TASK_UPLOAD_FILES} input files"
-        )
-
-    resources: list[ResourceFile] = []
-    uploaded_paths: list[str] = []
-    total_size = 0
-    committed = False
-    try:
-        for file in files:
-            data, content_type, filename = await _read_task_upload(file)
-            total_size += len(data)
-            if total_size > settings.MAX_UPLOAD_REQUEST_SIZE_BYTES:
-                raise BadRequestException("The total upload size exceeds the request limit")
-            expected_prefix = task.task_content_type.value
-            if _content_type_prefix(content_type) != expected_prefix:
-                raise BadRequestException(f"Expected {expected_prefix} files for this task")
-            object_name = await object_storage.upload(data, filename, content_type)
-            uploaded_paths.append(object_name)
-            resources.append(
-                ResourceFile(
-                    task_id=task_id,
-                    storage_path=object_name,
-                    original_name=filename,
-                )
-            )
-
-        session.add_all(resources)
-        await session.commit()
-        committed = True
-    finally:
-        if not committed:
-            await session.rollback()
-            for object_name in uploaded_paths:
-                await object_storage.delete(object_name)
-
-    for resource in resources:
-        await session.refresh(resource)
-    logger.info(
-        "task_resources_uploaded",
-        task_id=str(task_id),
-        owner_id=str(owner_id),
-        resource_count=len(resources),
-    )
-    return resources
-
-
 async def create_bulk_tasks(
     session: AsyncSession,
-    task: TaskCreate,
+    task: TaskBulkCreate,
     owner_id: UUID,
-    files: list[UploadFile],
 ) -> list[Task]:
     _validate_task_definition(task)
     if task.task_content_type == TaskContentType.TEXT:
         raise BadRequestException("Bulk tasks require image, audio, or video content")
-    if not files:
-        raise BadRequestException("Upload at least one file to create bulk tasks")
-    if len(files) > settings.MAX_TASK_UPLOAD_FILES:
-        raise BadRequestException(
-            f"A bulk request may create at most {settings.MAX_TASK_UPLOAD_FILES} tasks"
-        )
+    if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+        raise BadRequestException("Bulk task creation does not support questionnaires")
 
     campaign_result = await session.exec(
         select(Campaign).where(
@@ -259,42 +177,14 @@ async def create_bulk_tasks(
         raise TimeLimitTooShortException()
 
     tasks = [
-        Task(**task.model_dump(exclude={"owner_id"}), owner_id=owner_id)
-        for _ in files
+        Task(
+            **task.model_dump(exclude={"owner_id", "file_count"}),
+            owner_id=owner_id,
+        )
+        for _ in range(task.file_count)
     ]
     session.add_all(tasks)
-    await session.flush()
-
-    uploaded_paths: list[str] = []
-    total_size = 0
-    committed = False
-    try:
-        resources: list[ResourceFile] = []
-        expected_prefix = task.task_content_type.value
-        for file, db_task in zip(files, tasks):
-            data, content_type, filename = await _read_task_upload(file)
-            total_size += len(data)
-            if total_size > settings.MAX_UPLOAD_REQUEST_SIZE_BYTES:
-                raise BadRequestException("The total upload size exceeds the request limit")
-            if _content_type_prefix(content_type) != expected_prefix:
-                raise BadRequestException(f"Expected {expected_prefix} files for this task")
-            object_name = await object_storage.upload(data, filename, content_type)
-            uploaded_paths.append(object_name)
-            resources.append(
-                ResourceFile(
-                    task_id=db_task.id,
-                    storage_path=object_name,
-                    original_name=filename,
-                )
-            )
-        session.add_all(resources)
-        await session.commit()
-        committed = True
-    finally:
-        if not committed:
-            await session.rollback()
-            for object_name in uploaded_paths:
-                await object_storage.delete(object_name)
+    await session.commit()
 
     logger.info(
         "bulk_tasks_created",
@@ -496,6 +386,17 @@ async def delete_task(session: AsyncSession, task_id: UUID, owner_id: UUID):
     for resource in resources_result.all():
         await object_storage.delete(resource.storage_path)
         await session.delete(resource)
+
+    uploads_result = await session.exec(
+        select(FileUploadSession).where(FileUploadSession.task_id == task_id)
+    )
+    for upload in uploads_result.all():
+        if upload.status == "pending":
+            await object_storage.abort_multipart_upload(
+                upload.storage_path,
+                upload.multipart_upload_id,
+            )
+        await session.delete(upload)
 
     await session.delete(db_task)
     await session.commit()

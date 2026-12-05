@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type React from "react";
+import axios from "axios";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getMyCampaigns, type Campaign } from "@/api/campaigns";
 import {
   createBulkTasks,
   createTask,
   deleteTask,
-  uploadTaskFiles,
+  uploadTaskFile,
   type TaskAnswerType,
   type TaskContentType,
 } from "@/api/tasks";
@@ -53,6 +54,8 @@ export default function TaskWizard() {
   const [bulkMode, setBulkMode] = useState(false);
   const [unlimitedWorkerAssignments, setUnlimitedWorkerAssignments] = useState(false);
   const [error, setError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState({
     campaign_id: searchParams.get("campaign_id") || "",
     reward: "",
@@ -88,6 +91,7 @@ export default function TaskWizard() {
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    setUploadProgress(null);
     try {
       if (bulkMode && form.task_answer_type === "questionnaire") {
         setError("Bulk file uploads do not support questionnaire responses yet.");
@@ -97,8 +101,29 @@ export default function TaskWizard() {
         setError("Select at least one file to create a task series.");
         return;
       }
+      if (isMedia && files.length === 0) {
+        setError("Select at least one input file.");
+        return;
+      }
 
       const taskType = form.task_answer_type as TaskAnswerType;
+      const taskData = {
+        instruction: form.instruction,
+        options: parseOptions(form.options),
+        ...(taskType === "questionnaire"
+          ? {
+              questions: questions.map((question) => ({
+                id: question.id,
+                prompt: question.prompt.trim(),
+                answer_type: question.answer_type,
+                ...(question.answer_type === "single_choice" ||
+                question.answer_type === "multiple_choice"
+                  ? { options: parseOptions(question.options) }
+                  : {}),
+              })),
+            }
+          : {}),
+      };
       const common = {
         campaign_id: form.campaign_id,
         reward: form.reward,
@@ -111,16 +136,40 @@ export default function TaskWizard() {
         task_answer_type: taskType,
       };
 
+      setUploading(true);
       if (bulkMode) {
-        await createBulkTasks(
-          {
-            ...common,
+        const tasks = await createBulkTasks({
+          ...common,
+          data_json: {
             instruction: form.instruction,
             options: parseOptions(form.options),
-            unlimited_worker_assignments: unlimitedWorkerAssignments,
           },
-          files,
-        );
+          file_count: files.length,
+        });
+        const totalBytes = files.reduce((total, file) => total + file.size, 0);
+        let completedBytes = 0;
+        try {
+          for (let index = 0; index < tasks.length; index += 1) {
+            const file = files[index];
+            await uploadTaskFile(tasks[index].id, file, (percentage) => {
+              setUploadProgress(
+                ((completedBytes + (file.size * percentage) / 100) / totalBytes) *
+                  100,
+              );
+            });
+            completedBytes += file.size;
+          }
+        } catch (uploadError) {
+          const cleanupResults = await Promise.allSettled(
+            tasks.map((task) => deleteTask(task.id)),
+          );
+          if (cleanupResults.some((result) => result.status === "rejected")) {
+            throw new Error(
+              "Some tasks could not be removed after the upload failed. Please review the task list.",
+            );
+          }
+          throw uploadError;
+        }
       } else {
         if (taskType === "questionnaire" && questions.some((question) => !question.prompt.trim())) {
           setError("Enter text for every questionnaire question.");
@@ -128,27 +177,21 @@ export default function TaskWizard() {
         }
         const task = await createTask({
           ...common,
-          data_json: {
-            instruction: form.instruction,
-            options: parseOptions(form.options),
-            ...(taskType === "questionnaire"
-              ? {
-                  questions: questions.map((question) => ({
-                    id: question.id,
-                    prompt: question.prompt.trim(),
-                    answer_type: question.answer_type,
-                    ...(question.answer_type === "single_choice" ||
-                    question.answer_type === "multiple_choice"
-                      ? { options: parseOptions(question.options) }
-                      : {}),
-                  })),
-                }
-              : {}),
-          },
+          data_json: taskData,
         });
         if (files.length > 0) {
           try {
-            await uploadTaskFiles(task.id, files);
+            const totalBytes = files.reduce((total, file) => total + file.size, 0);
+            let completedBytes = 0;
+            for (const file of files) {
+              await uploadTaskFile(task.id, file, (percentage) => {
+                setUploadProgress(
+                  ((completedBytes + (file.size * percentage) / 100) / totalBytes) *
+                    100,
+                );
+              });
+              completedBytes += file.size;
+            }
           } catch (uploadError) {
             await deleteTask(task.id);
             throw uploadError;
@@ -156,10 +199,22 @@ export default function TaskWizard() {
         }
       }
       navigate("/tasks");
-    } catch (requestError: any) {
-      setError(
-        requestError.response?.data?.detail || "Could not create the task.",
-      );
+    } catch (requestError: unknown) {
+      if (axios.isAxiosError(requestError)) {
+        setError(
+          requestError.response?.data?.detail ||
+            requestError.message ||
+            "Could not create the task.",
+        );
+      } else {
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Could not create the task.",
+        );
+      }
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -375,16 +430,37 @@ export default function TaskWizard() {
 
             {form.task_answer_type === "file" && (
               <p className="text-sm text-muted-foreground">
-                Workers can upload up to 10 response files, each up to 50 MB
+                Workers can upload up to 10 response files per question
                 (images, audio, video, or PDF).
               </p>
             )}
+              {uploadProgress !== null && (
+                <div className="space-y-1">
+                  <progress
+                    className="w-full"
+                    max={100}
+                    value={uploadProgress}
+                    aria-label="File upload progress"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Uploading files: {Math.round(uploadProgress)}%
+                  </p>
+                </div>
+              )}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => navigate("/tasks")}>
                 Cancel
               </Button>
-              <Button type="submit">{bulkMode ? "Create task series" : "Create task"}</Button>
+              <Button type="submit" disabled={uploading}>
+                {uploading
+                  ? uploadProgress === null
+                    ? "Creating tasks..."
+                    : `Uploading ${Math.round(uploadProgress)}%`
+                  : bulkMode
+                    ? "Create task series"
+                    : "Create task"}
+              </Button>
             </div>
           </form>
         </CardContent>

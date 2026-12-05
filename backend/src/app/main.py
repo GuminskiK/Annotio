@@ -1,5 +1,5 @@
-from contextlib import asynccontextmanager
 import asyncio
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -13,33 +13,38 @@ from src.app.core.logger import get_logger, setup_logging
 from src.app.core.logging_middleware import StructlogMiddleware
 from src.app.core.rate_limiting import custom_rate_limit_handler, limiter
 from src.app.deps.dbs import db_deps, db_session, redis_client
-from src.app.modules.auth.routers import apikeys, auth, sessions, two_fa, users
-from src.app.modules.finance.routers import payment_operations, transactions, wallet
-from src.app.modules.campaigns.routers import campaigns
-from src.app.modules.tasks.routers import task_assignments, tasks, stats, export
 from src.app.modules.audit.routers import ranking
+from src.app.modules.auth.routers import apikeys, auth, sessions, two_fa, users
+from src.app.modules.campaigns.routers import campaigns
+from src.app.modules.finance.routers import payment_operations, transactions, wallet
+from src.app.modules.monitoring.routers import docker, privacy
 from src.app.modules.notifications.routers import notifications
-from src.app.modules.monitoring.routers import docker
-from src.app.modules.monitoring.routers import privacy
+from src.app.modules.tasks.routers import (
+    export,
+    stats,
+    task_assignments,
+    tasks,
+    uploads,
+)
 
 setup_logging(json_logs=False, log_level="INFO")  # SET json_logs=True for Sentry/Loki!
 main_logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from src.app.modules.audit.services.quality_worker import quality_worker
-    from src.app.modules.monitoring.services.privacy_worker import privacy_worker
-
     import json
 
     from sqlalchemy.orm import selectinload
     from sqlmodel import select
+    from src.app.modules.audit.services.quality_worker import quality_worker
     from src.app.modules.auth.models.BackupCodes import BackupCode
     from src.app.modules.auth.models.Users import Role, User
-    from src.app.modules.tasks.models.ResourceFile import ResourceFile
-    from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
     from src.app.modules.auth.utils.auth_utils import get_password_hash
     from src.app.modules.auth.utils.users_utils import get_blind_index
+    from src.app.modules.monitoring.services.privacy_worker import privacy_worker
+    from src.app.modules.tasks.models.ResourceFile import ResourceFile
+    from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
+    from src.app.modules.tasks.services.file_upload_worker import file_upload_worker
 
     async with db_deps.AsyncSessionLocal() as session:
         query = select(User).options(selectinload(User.api_keys)) # type: ignore[arg-type]
@@ -88,12 +93,15 @@ async def lifespan(app: FastAPI):
 
     quality_worker_task = asyncio.create_task(quality_worker())
     privacy_worker_task = asyncio.create_task(privacy_worker())
+    file_upload_worker_task = asyncio.create_task(file_upload_worker())
     app.state.quality_worker_task = quality_worker_task
     app.state.privacy_worker_task = privacy_worker_task
+    app.state.file_upload_worker_task = file_upload_worker_task
     main_logger.info(
         "application_started",
         quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS,
         privacy_worker_interval_seconds=settings.PRIVACY_WORKER_INTERVAL_SECONDS,
+        upload_cleanup_interval_seconds=settings.UPLOAD_CLEANUP_INTERVAL_SECONDS,
     )
 
     try:
@@ -101,9 +109,11 @@ async def lifespan(app: FastAPI):
     finally:
         quality_worker_task.cancel()
         privacy_worker_task.cancel()
+        file_upload_worker_task.cancel()
         await asyncio.gather(
             quality_worker_task,
             privacy_worker_task,
+            file_upload_worker_task,
             return_exceptions=True,
         )
         main_logger.info("application_shutdown")
@@ -163,6 +173,7 @@ app.include_router(wallet.router)
 app.include_router(campaigns.router)
 app.include_router(tasks.router)
 app.include_router(task_assignments.router)
+app.include_router(uploads.router)
 app.include_router(stats.router)
 app.include_router(export.router)
 app.include_router(ranking.router)

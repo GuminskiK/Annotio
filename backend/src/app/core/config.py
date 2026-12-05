@@ -35,12 +35,13 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./test.db"
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    MINIO_ENDPOINT: str = "minio:9000"
+    MINIO_ENDPOINT: str = "seaweedfs:8333"
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadmin"
     MINIO_BUCKET: str = "annotio"
     MINIO_SECURE: bool = False
     MINIO_REGION: str = "us-east-1"
+    S3_PUBLIC_ENDPOINT_URL: str = "https://localhost/s3"
 
     APP_NAME: str = "Annotio"
 
@@ -58,13 +59,18 @@ class Settings(BaseSettings):
 
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
-    MAX_UPLOAD_FILE_SIZE_BYTES: int = Field(default=50 * 1024 * 1024, gt=0)
+    MAX_UPLOAD_FILE_SIZE_BYTES: int = Field(default=5 * 1024 * 1024 * 1024, gt=0)
     MAX_UPLOAD_REQUEST_SIZE_BYTES: int = Field(default=250 * 1024 * 1024, gt=0)
     MAX_TASK_UPLOAD_FILES: int = Field(default=100, gt=0)
+    MAX_TASK_RESOURCE_SIZE_BYTES: int = Field(default=20 * 1024 * 1024 * 1024, gt=0)
     MAX_ASSIGNMENT_RESPONSE_SIZE_BYTES: int = Field(
-        default=250 * 1024 * 1024,
+        default=5 * 1024 * 1024 * 1024,
         gt=0,
     )
+    S3_MULTIPART_PART_SIZE_BYTES: int = Field(default=16 * 1024 * 1024, ge=5 * 1024 * 1024)
+    S3_PRESIGNED_URL_TTL_SECONDS: int = Field(default=3600, gt=0, le=604800)
+    UPLOAD_SESSION_TTL_HOURS: int = Field(default=24, gt=0)
+    UPLOAD_CLEANUP_INTERVAL_SECONDS: int = Field(default=3600, gt=0)
 
     MIN_RANKING_TASK_NUMBER: int = 10
     MAX_REJECTION_RATE: float = 0.4

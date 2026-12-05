@@ -26,6 +26,7 @@ MODEL_MODULES = (
     "src.app.modules.notifications.models.Notifications",
     "src.app.modules.tasks.models.ResourceFile",
     "src.app.modules.tasks.models.AssignmentResponseFile",
+    "src.app.modules.tasks.models.FileUpload",
     "src.app.modules.tasks.models.TaskAssignments",
     "src.app.modules.tasks.models.Tasks",
 )

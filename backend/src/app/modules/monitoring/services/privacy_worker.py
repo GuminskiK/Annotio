@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
-
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
@@ -24,8 +23,9 @@ from src.app.modules.auth.utils.users_utils import get_blind_index
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.Privacy import PrivacyJobRun
-from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
+from src.app.modules.tasks.models.FileUpload import FileUploadSession
+from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -249,7 +249,31 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
                 await object_storage.delete(resource.storage_path)
                 await session.delete(resource)
 
+            uploads_result = await session.exec(
+                select(FileUploadSession).where(FileUploadSession.task_id == task.id)
+            )
+            for upload in uploads_result.all():
+                if upload.status == "pending":
+                    await object_storage.abort_multipart_upload(
+                        upload.storage_path,
+                        upload.multipart_upload_id,
+                    )
+                await session.delete(upload)
+
             for assignment in assignments:
+                assignment_uploads_result = await session.exec(
+                    select(FileUploadSession).where(
+                        FileUploadSession.assignment_id == assignment.id
+                    )
+                )
+                for upload in assignment_uploads_result.all():
+                    if upload.status == "pending":
+                        await object_storage.abort_multipart_upload(
+                            upload.storage_path,
+                            upload.multipart_upload_id,
+                        )
+                    await session.delete(upload)
+
                 response_files_result = await session.exec(
                     select(AssignmentResponseFile).where(
                         AssignmentResponseFile.assignment_id == assignment.id

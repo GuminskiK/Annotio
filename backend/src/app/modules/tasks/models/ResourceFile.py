@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from sqlalchemy import BigInteger
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
@@ -11,6 +12,12 @@ class ResourceFileBase(SQLModel):
     task_id: uuid.UUID = Field(foreign_key="task.id", index=True)
     storage_path: str
     original_name: str
+    size_bytes: int | None = Field(
+        default=None,
+        ge=0,
+        nullable=True,
+        sa_type=BigInteger,
+    )
     retention_period: datetime | None = None
 
 

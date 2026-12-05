@@ -7,14 +7,20 @@ services:
       - .env
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-annotio}
+      MINIO_ENDPOINT: seaweedfs:8333
+      MINIO_SECURE: "false"
+      S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-https://localhost/s3}
     command: sh -c "alembic upgrade head && uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --reload"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-      localstack:
-        condition: service_healthy
+      seaweedfs:
+        condition: service_started
       docker-proxy:
         condition: service_started
     restart: unless-stopped
@@ -77,23 +83,20 @@ services:
     networks:
       - app-network
 
-  localstack:
-    image: localstack/localstack:3.8.1
-    container_name: localstack
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    container_name: seaweedfs
     environment:
-      SERVICES: s3
-      AWS_DEFAULT_REGION: us-east-1
-      DEBUG: "0"
-    ports:
-      - "4566:4566"
+      AWS_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
+      S3_BUCKET: ${MINIO_BUCKET:-annotio}
+      WEED_S3_SSE_KEK: ${WEED_S3_SSE_KEK:?Generate a 32-byte hex key and set WEED_S3_SSE_KEK in .env}
+    command: ["server", "-dir=/data", "-s3"]
     volumes:
-      - localstack_data:/var/lib/localstack
-      - "/var/run/docker.sock:/var/run/docker.sock"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - seaweed_data:/data
+    expose:
+      - "8333"
+    restart: unless-stopped
     networks:
       - app-network
 
@@ -134,6 +137,8 @@ services:
     depends_on:
       backend:
         condition: service_started
+      seaweedfs:
+        condition: service_started
       init-certs:
         condition: service_completed_successfully
       frontend:
@@ -164,7 +169,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  localstack_data:
+  seaweed_data:
 
 networks:
   app-network:

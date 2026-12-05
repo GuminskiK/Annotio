@@ -57,6 +57,10 @@ class TaskCreate(TaskBase):
     owner_id: uuid.UUID | None = None
 
 
+class TaskBulkCreate(TaskCreate):
+    file_count: int = Field(gt=0, le=settings.MAX_TASK_UPLOAD_FILES)
+
+
 class TaskRead(TaskBase):
     id: uuid.UUID
 

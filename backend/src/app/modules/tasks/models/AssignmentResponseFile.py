@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint
+from sqlalchemy import BigInteger, CheckConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -19,7 +19,7 @@ class AssignmentResponseFile(SQLModel, table=True):
     storage_path: str
     original_name: str
     content_type: str
-    size_bytes: int = Field(gt=0)
+    size_bytes: int = Field(gt=0, sa_type=BigInteger)
     uploaded_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
