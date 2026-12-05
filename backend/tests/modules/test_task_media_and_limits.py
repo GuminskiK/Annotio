@@ -491,3 +491,248 @@ async def test_bulk_task_creation_pairs_one_uploaded_file_with_each_task(
     assert {str(resource.task_id) for resource in saved_resources} == {
         task["id"] for task in created_tasks
     }
+
+
+@pytest.mark.asyncio
+async def test_annotation_answer_is_validated_and_visible_to_auditor(
+    db_session,
+    requester_user,
+    user,
+    requester_client,
+    authenticated_client,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={
+            "instruction": "Mark each person",
+            "annotation_labels": ["Person", "Vehicle"],
+        },
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.IMAGE,
+        task_answer_type=TaskAnswerType.ANNOTATION,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(
+        task_id=task.id,
+        storage_path=f"tasks/{task.id}/image.png",
+        original_name="image.png",
+        size_bytes=128,
+    )
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.RESERVED,
+    )
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    await db_session.refresh(resource)
+    await db_session.refresh(assignment)
+
+    annotation = {
+        "version": 1,
+        "items": [
+            {
+                "id": str(uuid4()),
+                "resource_id": str(resource.id),
+                "kind": "image_box",
+                "label": "Person",
+                "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
+            }
+        ],
+    }
+    submitted = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.token}",
+        json={"annotation": annotation},
+    )
+
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "SUBMITTED"
+    review_view = requester_client.get(
+        f"/task_assignments/{assignment.id}/view"
+    )
+    assert review_view.status_code == 200
+    assert review_view.json()["result_data_json"]["annotation"] == annotation
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "kind", "annotation_fields"),
+    [
+        (
+            TaskContentType.AUDIO,
+            "audio_region",
+            {"start_seconds": 1.0, "end_seconds": 2.5},
+        ),
+        (
+            TaskContentType.VIDEO,
+            "video_track",
+            {
+                "interpolation": "linear",
+                "end_seconds": 4.0,
+                "keyframes": [
+                    {
+                        "time_seconds": 0.5,
+                        "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
+                    },
+                    {
+                        "time_seconds": 2.0,
+                        "box": {"x": 0.2, "y": 0.3, "width": 0.3, "height": 0.4},
+                    },
+                ],
+            },
+        ),
+    ],
+)
+async def test_time_based_annotation_answers_can_be_submitted(
+    db_session,
+    requester_user,
+    user,
+    authenticated_client,
+    content_type,
+    kind,
+    annotation_fields,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={"instruction": "Label the media", "annotation_labels": ["Event"]},
+        reward=Decimal("1.00"),
+        task_content_type=content_type,
+        task_answer_type=TaskAnswerType.ANNOTATION,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(
+        task_id=task.id,
+        storage_path=f"tasks/{task.id}/media",
+        original_name="media",
+        size_bytes=128,
+    )
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.RESERVED,
+    )
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    await db_session.refresh(resource)
+    await db_session.refresh(assignment)
+
+    item = {
+        "id": str(uuid4()),
+        "resource_id": str(resource.id),
+        "kind": kind,
+        "label": "Event",
+        **annotation_fields,
+    }
+    response = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.token}",
+        json={"annotation": {"version": 1, "items": [item]}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "SUBMITTED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("label", "box"),
+    [
+        ("Unknown", {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4}),
+        ("Person", {"x": 0.8, "y": 0.2, "width": 0.3, "height": 0.4}),
+    ],
+)
+async def test_annotation_answer_rejects_unknown_labels_and_out_of_bounds_boxes(
+    db_session,
+    requester_user,
+    user,
+    authenticated_client,
+    label,
+    box,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={
+            "instruction": "Mark each person",
+            "annotation_labels": ["Person"],
+        },
+        reward=Decimal("1.00"),
+        task_content_type=TaskContentType.IMAGE,
+        task_answer_type=TaskAnswerType.ANNOTATION,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(
+        task_id=task.id,
+        storage_path=f"tasks/{task.id}/image.png",
+        original_name="image.png",
+        size_bytes=128,
+    )
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.RESERVED,
+    )
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    await db_session.refresh(resource)
+    await db_session.refresh(assignment)
+
+    response = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.token}",
+        json={
+            "annotation": {
+                "version": 1,
+                "items": [
+                    {
+                        "id": str(uuid4()),
+                        "resource_id": str(resource.id),
+                        "kind": "image_box",
+                        "label": label,
+                        "box": box,
+                    }
+                ],
+            }
+        },
+    )
+
+    assert response.status_code == 400
+    await db_session.refresh(assignment)
+    assert assignment.status == TaskAssignmentStatus.RESERVED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "labels"),
+    [("text", ["Person"]), ("image", [])],
+)
+async def test_annotation_task_requires_media_and_labels(
+    requester_client,
+    requester_user,
+    db_session,
+    content_type,
+    labels,
+):
+    campaign = await create_campaign(db_session, requester_user)
+
+    response = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "reward": "1.00",
+            "task_content_type": content_type,
+            "task_answer_type": "annotation",
+            "data_json": {
+                "instruction": "Annotate the media",
+                "annotation_labels": labels,
+            },
+        },
+    )
+
+    assert response.status_code == 400

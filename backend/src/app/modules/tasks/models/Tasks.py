@@ -25,6 +25,7 @@ class TaskAnswerType (Enum):
     MULTIPLE_CHOICE = "multiple_choice"
     FILE = "file"
     QUESTIONNAIRE = "questionnaire"
+    ANNOTATION = "annotation"
 
 class TaskBase(SQLModel):
     campaign_id: uuid.UUID = Field(foreign_key="campaign.id", index=True)

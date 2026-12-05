@@ -22,6 +22,7 @@ const answerTypes: TaskAnswerType[] = [
   "multiple_choice",
   "file",
   "questionnaire",
+  "annotation",
 ];
 const questionTypes = ["text", "single_choice", "multiple_choice", "file"] as const;
 type QuestionType = (typeof questionTypes)[number];
@@ -97,6 +98,20 @@ export default function TaskWizard() {
         setError("Bulk file uploads do not support questionnaire responses yet.");
         return;
       }
+      if (
+        form.task_answer_type === "annotation" &&
+        form.task_content_type === "text"
+      ) {
+        setError("Annotation tasks require image, audio, or video content.");
+        return;
+      }
+      if (
+        form.task_answer_type === "annotation" &&
+        parseOptions(form.options).length === 0
+      ) {
+        setError("Add at least one annotation label.");
+        return;
+      }
       if (bulkMode && files.length === 0) {
         setError("Select at least one file to create a task series.");
         return;
@@ -109,7 +124,7 @@ export default function TaskWizard() {
       const taskType = form.task_answer_type as TaskAnswerType;
       const taskData = {
         instruction: form.instruction,
-        options: parseOptions(form.options),
+        options: isChoiceAnswer ? parseOptions(form.options) : [],
         ...(taskType === "questionnaire"
           ? {
               questions: questions.map((question) => ({
@@ -122,6 +137,9 @@ export default function TaskWizard() {
                   : {}),
               })),
             }
+          : {}),
+        ...(taskType === "annotation"
+          ? { annotation_labels: parseOptions(form.options) }
           : {}),
       };
       const common = {
@@ -140,10 +158,7 @@ export default function TaskWizard() {
       if (bulkMode) {
         const tasks = await createBulkTasks({
           ...common,
-          data_json: {
-            instruction: form.instruction,
-            options: parseOptions(form.options),
-          },
+          data_json: taskData,
           file_count: files.length,
         });
         const totalBytes = files.reduce((total, file) => total + file.size, 0);
@@ -354,6 +369,22 @@ export default function TaskWizard() {
                   onChange={(event) => update("options", event.target.value)}
                   required
                 />
+              </div>
+            )}
+
+            {form.task_answer_type === "annotation" && (
+              <div>
+                <Label className="mb-2">Annotation labels, one per line</Label>
+                <textarea
+                  className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={form.options}
+                  onChange={(event) => update("options", event.target.value)}
+                  placeholder={"Object\nPerson\nVehicle"}
+                  required
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Annotators use these labels for image regions, audio/video segments, and video tracks.
+                </p>
               </div>
             )}
 

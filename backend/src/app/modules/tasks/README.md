@@ -45,3 +45,58 @@ so media clients can use byte-range requests for seeking and playback.
 Apply the upload-session and file-size schema migration with
 `alembic upgrade head`; Docker Compose runs migrations before starting the
 backend.
+
+## Media annotations
+
+Tasks with the `ANNOTATION` answer type require image, audio, or video media and
+1-100 unique labels in `data_json.annotation_labels`. Image annotations are
+normalized rectangles; audio and video annotations can label time ranges. Video
+also supports manually placed rectangle keyframes with `hold` or `linear`
+interpolation—there is no automatic object tracking.
+
+The browser submits the versioned document under
+`TaskAssignment.result_data_json.annotation`. Each item references the existing
+task resource by ID; media bytes remain in SeaweedFS and are not duplicated in
+the answer. Auditors review the submitted result using the same media and
+annotation view as the worker.
+
+```json
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "image-annotation-id",
+      "resource_id": "task-resource-id",
+      "kind": "image_box",
+      "label": "Person",
+      "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 }
+    },
+    {
+      "id": "audio-annotation-id",
+      "resource_id": "task-resource-id",
+      "kind": "audio_region",
+      "label": "Speech",
+      "start_seconds": 1.25,
+      "end_seconds": 3.5
+    },
+    {
+      "id": "video-track-id",
+      "resource_id": "video-resource-id",
+      "kind": "video_track",
+      "label": "Person",
+      "interpolation": "linear",
+      "end_seconds": 5,
+      "keyframes": [
+        {
+          "time_seconds": 1,
+          "box": { "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 }
+        },
+        {
+          "time_seconds": 3,
+          "box": { "x": 0.2, "y": 0.25, "width": 0.3, "height": 0.4 }
+        }
+      ]
+    }
+  ]
+}
+```

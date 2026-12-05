@@ -41,6 +41,26 @@ logger = get_logger(__name__)
 
 
 def _validate_task_definition(task: TaskCreate) -> None:
+    if task.task_answer_type == TaskAnswerType.ANNOTATION:
+        if task.task_content_type == TaskContentType.TEXT:
+            raise BadRequestException("Annotation tasks require image, audio, or video content")
+        labels = task.data_json.get("annotation_labels")
+        if (
+            not isinstance(labels, list)
+            or not labels
+            or len(labels) > 100
+            or any(
+                not isinstance(label, str)
+                or not label.strip()
+                or len(label) > 100
+                for label in labels
+            )
+            or len(set(labels)) != len(labels)
+        ):
+            raise BadRequestException(
+                "Annotation tasks need 1-100 unique labels of at most 100 characters"
+            )
+        return
     if task.task_answer_type in {
         TaskAnswerType.SINGLE_CHOICE,
         TaskAnswerType.MULTIPLE_CHOICE,

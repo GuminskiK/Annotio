@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import {
+  emptyAnnotationDocument,
+  type MediaAnnotationDocument,
+} from "@/api/annotations";
 import {
   type AssignmentView,
   type QuestionnaireQuestion,
@@ -6,6 +10,10 @@ import {
 } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+const MediaAnnotationEditor = lazy(
+  () => import("@/components/MediaAnnotationEditor"),
+);
 
 type AnswerValue = string | string[];
 type AnswerFiles = Record<string, File[]>;
@@ -64,7 +72,13 @@ export default function TaskAssignmentSurface({
           : ""),
     };
   }, [view.result_data_json, view.task_answer_type]);
+  const initialAnnotation = useMemo(
+    () => view.result_data_json?.annotation || emptyAnnotationDocument,
+    [view.result_data_json?.annotation],
+  );
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>(initialAnswers);
+  const [annotation, setAnnotation] =
+    useState<MediaAnnotationDocument>(initialAnnotation);
   const [answerFiles, setAnswerFiles] = useState<AnswerFiles>({});
   const [mediaIndex, setMediaIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -73,10 +87,11 @@ export default function TaskAssignmentSurface({
 
   useEffect(() => {
     setAnswers(initialAnswers);
+    setAnnotation(initialAnnotation);
     setAnswerFiles({});
     setMediaIndex(0);
     setUploadProgress(null);
-  }, [initialAnswers, view.assignment_id]);
+  }, [initialAnnotation, initialAnswers, view.assignment_id]);
 
   const updateAnswer = (key: string, value: AnswerValue) =>
     setAnswers((current) => ({ ...current, [key]: value }));
@@ -105,15 +120,17 @@ export default function TaskAssignmentSurface({
     return Array.isArray(answers[key]) && (answers[key] as string[]).some((item) => answerOptions.includes(item));
   };
 
-  const canSubmit = view.task_answer_type === "questionnaire"
-    ? requiredQuestions.length > 0 && requiredQuestions.every((question) =>
+  const canSubmit = view.task_answer_type === "annotation"
+    ? annotation.items.length > 0
+    : view.task_answer_type === "questionnaire"
+      ? requiredQuestions.length > 0 && requiredQuestions.every((question) =>
         isAnswerComplete(question.id, question.answer_type, question.options || []),
       )
-    : isAnswerComplete(
-        "answer",
-        view.task_answer_type,
-        options,
-      );
+      : isAnswerComplete(
+          "answer",
+          view.task_answer_type,
+          options,
+        );
 
   const submit = async () => {
     if (Object.values(answerFiles).some((files) => files.length > 10)) {
@@ -125,9 +142,11 @@ export default function TaskAssignmentSurface({
     setUploadProgress(null);
     try {
       const payload =
-        view.task_answer_type === "questionnaire"
-          ? { answers: { ...answers } }
-          : { answer: answers.answer ?? "" };
+        view.task_answer_type === "annotation"
+          ? { annotation }
+          : view.task_answer_type === "questionnaire"
+            ? { answers: { ...answers } }
+            : { answer: answers.answer ?? "" };
       await onSubmit(payload, answerFiles, setUploadProgress);
     } catch {
       setSubmitError("Could not submit your response. Check the files and try again.");
@@ -214,7 +233,9 @@ export default function TaskAssignmentSurface({
         <CardHeader><CardTitle>Task content</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <p className="whitespace-pre-wrap text-base">{instruction || "No additional instructions."}</p>
-          {view.task_content_type === "image" && view.resource_files.length > 0 && (
+          {view.task_answer_type !== "annotation" &&
+            view.task_content_type === "image" &&
+            view.resource_files.length > 0 && (
             <div className="space-y-3">
               <div className="flex min-h-64 items-center justify-center rounded-lg bg-muted p-3">
                 <img
@@ -232,10 +253,14 @@ export default function TaskAssignmentSurface({
               )}
             </div>
           )}
-          {view.task_content_type === "video" && view.resource_files.map((file) => (
+          {view.task_answer_type !== "annotation" &&
+            view.task_content_type === "video" &&
+            view.resource_files.map((file) => (
             <video key={file.id} className="max-h-[28rem] w-full rounded-lg bg-black" controls preload="metadata" src={file.url} />
           ))}
-          {view.task_content_type === "audio" && view.resource_files.map((file) => (
+          {view.task_answer_type !== "annotation" &&
+            view.task_content_type === "audio" &&
+            view.resource_files.map((file) => (
             <div key={file.id} className="space-y-1">
               <p className="text-sm text-muted-foreground">{file.original_name}</p>
               <audio className="w-full" controls preload="metadata" src={file.url} />
@@ -245,9 +270,28 @@ export default function TaskAssignmentSurface({
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{view.task_answer_type === "questionnaire" ? "Questionnaire" : "Response"}</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>
+            {view.task_answer_type === "annotation"
+              ? "Media annotation"
+              : view.task_answer_type === "questionnaire"
+                ? "Questionnaire"
+                : "Response"}
+          </CardTitle>
+        </CardHeader>
         <CardContent className="space-y-5">
-          {view.task_answer_type === "questionnaire"
+          {view.task_answer_type === "annotation" ? (
+            <Suspense fallback={<p className="text-sm text-muted-foreground">Loading annotation tools...</p>}>
+              <MediaAnnotationEditor
+                contentType={view.task_content_type}
+                resources={view.resource_files}
+                labels={view.data_json.annotation_labels || []}
+                value={annotation}
+                readOnly={review}
+                onChange={setAnnotation}
+              />
+            </Suspense>
+          ) : view.task_answer_type === "questionnaire"
             ? requiredQuestions.map((question, index) => (
                 <section key={question.id} className="space-y-3 rounded-md border p-4">
                   <h3 className="font-medium">{index + 1}. {question.prompt}</h3>

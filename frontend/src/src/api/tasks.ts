@@ -1,5 +1,6 @@
 import axios, { type AxiosResponse } from "axios";
 import { api } from "@/api/axiosClient";
+import type { MediaAnnotationDocument } from "@/api/annotations";
 
 export type TaskContentType = "text" | "image" | "video" | "audio";
 export type TaskAnswerType =
@@ -7,7 +8,8 @@ export type TaskAnswerType =
   | "single_choice"
   | "multiple_choice"
   | "file"
-  | "questionnaire";
+  | "questionnaire"
+  | "annotation";
 
 export type QuestionnaireQuestion = {
   id: string;
@@ -31,6 +33,7 @@ export type Task = {
     instruction?: string;
     options?: string[];
     questions?: QuestionnaireQuestion[];
+    annotation_labels?: string[];
     [key: string]: unknown;
   };
 };
@@ -54,10 +57,15 @@ export type AssignmentView = {
     instruction?: string;
     options?: string[];
     questions?: QuestionnaireQuestion[];
+    annotation_labels?: string[];
     [key: string]: unknown;
   };
   resource_files: { id: string; original_name: string; url: string }[];
-  result_data_json?: { answer?: string | string[]; answers?: Record<string, string | string[]> } | null;
+  result_data_json?: {
+    answer?: string | string[];
+    answers?: Record<string, string | string[]>;
+    annotation?: MediaAnnotationDocument;
+  } | null;
   result_files: ResponseFile[];
 };
 

@@ -14,6 +14,7 @@ const answerTypes: TaskAnswerType[] = [
   "multiple_choice",
   "file",
   "questionnaire",
+  "annotation",
 ];
 
 export default function TasksPage() {
