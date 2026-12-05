@@ -57,6 +57,7 @@ class User(UserBase, table=True):
     is_totp_enabled: bool = Field(default=False)
 
     avatar_url: str | None = Field(default=None)
+    stripe_account_id: str | None = Field(default=None, unique=True, index=True)
     deletion_requested_at: datetime | None = Field(default=None, index=True)
     anonymized_at: datetime | None = Field(default=None)
     is_anonymized: bool = Field(default=False)

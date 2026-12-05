@@ -16,7 +16,12 @@ from src.app.deps.dbs import db_deps, db_session, redis_client
 from src.app.modules.audit.routers import ranking
 from src.app.modules.auth.routers import apikeys, auth, sessions, two_fa, users
 from src.app.modules.campaigns.routers import campaigns
-from src.app.modules.finance.routers import payment_operations, transactions, wallet
+from src.app.modules.finance.routers import (
+    payment_operations,
+    stripe_connect,
+    transactions,
+    wallet,
+)
 from src.app.modules.monitoring.routers import docker, privacy
 from src.app.modules.notifications.routers import notifications
 from src.app.modules.tasks.routers import (
@@ -168,6 +173,8 @@ app.include_router(apikeys.router)
 app.include_router(two_fa.router)
 app.include_router(sessions.router)
 app.include_router(payment_operations.router)
+app.include_router(stripe_connect.router)
+app.include_router(stripe_connect.webhook_router)
 app.include_router(transactions.router)
 app.include_router(wallet.router)
 app.include_router(campaigns.router)

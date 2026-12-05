@@ -20,3 +20,4 @@ fastapi-mail
 slowapi
 boto3
 aiodocker
+stripe>=12.0.0,<16.0.0

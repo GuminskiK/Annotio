@@ -5,9 +5,14 @@ import { useAuth } from "@/context/AuthContext";
 import {
   createPaymentOperation,
   getMyPaymentOperations,
+  getStripeConnectStatus,
   getUserTransactions,
   getWallet,
+  processStripeWithdrawal,
+  startPaymentCheckout,
+  startStripeConnectOnboarding,
   type PaymentOperation,
+  type StripeConnectStatus,
   type Transaction,
   type Wallet,
 } from "@/api/finance";
@@ -25,6 +30,7 @@ export default function WalletPage() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [operations, setOperations] = useState<PaymentOperation[]>([]);
+  const [connectStatus, setConnectStatus] = useState<StripeConnectStatus | null>(null);
   const [amount, setAmount] = useState("");
   const [type, setType] = useState<"DEPOSIT" | "WITHDRAWAL">("WITHDRAWAL");
   const [loading, setLoading] = useState(true);
@@ -34,14 +40,16 @@ export default function WalletPage() {
     if (!user?.id) return;
     setLoading(true);
     try {
-      const [walletResult, transactionResult, operationResult] = await Promise.all([
+      const [walletResult, transactionResult, operationResult, connectResult] = await Promise.all([
         getWallet(),
         getUserTransactions(user.id),
         getMyPaymentOperations(),
+        getStripeConnectStatus(),
       ]);
       setWallet(walletResult);
       setTransactions(transactionResult);
       setOperations(operationResult);
+      setConnectStatus(connectResult);
     } catch {
       toast.error("Could not load wallet data.");
     } finally {
@@ -66,14 +74,52 @@ export default function WalletPage() {
     }
     setSubmitting(true);
     try {
-      await createPaymentOperation(type, parsedAmount.toFixed(2));
+      const operation = await createPaymentOperation(type, parsedAmount.toFixed(2));
       setAmount("");
-      toast.success("Your payment operation request has been submitted for approval.");
+      if (operation.checkout_url) {
+        window.location.assign(operation.checkout_url);
+        return;
+      }
+      if (operation.requires_admin_approval) {
+        toast.success("Your request is waiting for administrator approval.");
+      } else if (operation.status === "COMPLETED") {
+        toast.success("Your withdrawal was transferred to your Stripe payout account.");
+      } else {
+        toast.success("Your payment request has been created.");
+      }
       await loadWalletData();
     } catch {
       toast.error("Could not submit your request. Check your balance and try again.");
+      await loadWalletData();
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const connectPayoutAccount = async () => {
+    try {
+      const { url } = await startStripeConnectOnboarding();
+      window.location.assign(url);
+    } catch {
+      toast.error("Could not start Stripe payout account setup.");
+    }
+  };
+
+  const handleOperationAction = async (operation: PaymentOperation) => {
+    try {
+      if (operation.type === "DEPOSIT") {
+        const checkout = operation.checkout_url
+          ? operation
+          : await startPaymentCheckout(operation.id);
+        if (checkout.checkout_url) window.location.assign(checkout.checkout_url);
+      } else {
+        await processStripeWithdrawal(operation.id);
+        toast.success("Your withdrawal was transferred to your Stripe payout account.");
+        await loadWalletData();
+      }
+    } catch {
+      toast.error("Could not continue this payment operation.");
+      await loadWalletData();
     }
   };
 
@@ -88,6 +134,29 @@ export default function WalletPage() {
           <Card><CardHeader><CardTitle className="text-base">Available balance</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.available_balance)}</CardContent></Card>
           <Card><CardHeader><CardTitle className="text-base">Locked funds</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.locked_balance)}</CardContent></Card>
         </div>
+      )}
+      {connectStatus?.enabled && (
+        <Card>
+          <CardHeader><CardTitle>Stripe payout account</CardTitle></CardHeader>
+          <CardContent className="flex flex-col items-start gap-3">
+            <p className="text-sm text-muted-foreground">
+              {connectStatus.payouts_enabled
+                ? "Your account can receive transfers. Stripe sends funds to your verified bank account on its payout schedule; BLIK is for deposits, not withdrawals."
+                : connectStatus.connected
+                  ? `Verification is incomplete${connectStatus.currently_due.length ? `: ${connectStatus.currently_due.join(", ")}` : "."}`
+                  : "Set up a payout account to withdraw your available balance."}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Stripe hosts identity and bank-detail verification. You do not need a Stripe Dashboard login.
+              Requests above {money(connectStatus.admin_approval_threshold)} require administrator approval.
+            </p>
+            {!connectStatus.payouts_enabled && (
+              <Button onClick={() => void connectPayoutAccount()}>
+                {connectStatus.connected ? "Continue payout setup" : "Set up payout account"}
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       )}
       <Card>
         <CardHeader><CardTitle>New deposit or withdrawal</CardTitle></CardHeader>
@@ -123,8 +192,19 @@ export default function WalletPage() {
             <div key={operation.id} className="flex flex-wrap justify-between gap-2 rounded-md border p-3 text-sm">
               <span>{operation.type === "DEPOSIT" ? "Deposit" : "Withdrawal"} · {money(operation.amount)}</span>
               <span className="text-muted-foreground">
-                {new Date(operation.created_at).toLocaleString("en-US")} · {operation.status === "PENDING" ? "Pending" : operation.status === "COMPLETED" ? "Completed" : "Rejected"}
+                {new Date(operation.created_at).toLocaleString("en-US")} · {operation.status === "PENDING" ? operation.requires_admin_approval ? "Awaiting approval" : "Pending" : operation.status === "COMPLETED" ? "Completed" : operation.provider === "manual" ? "Rejected" : "Failed"}
               </span>
+              {operation.status === "PENDING" &&
+                operation.provider === "stripe" &&
+                !operation.requires_admin_approval && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleOperationAction(operation)}
+                  >
+                    {operation.type === "DEPOSIT" ? "Continue payment" : "Retry withdrawal"}
+                  </Button>
+                )}
             </div>
           ))}
         </CardContent>

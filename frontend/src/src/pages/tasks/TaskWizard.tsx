@@ -237,11 +237,9 @@ export default function TaskWizard() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-3xl">
         <CardHeader>
-          <CardTitle>Task wizard</CardTitle>
-          <CardDescription>
-            Create a single task, a multi-question questionnaire, or a task series
-            with a separate input file for each task.
-          </CardDescription>
+          <CardTitle className="text-lg font-semibold">
+            Task wizard
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <form className="space-y-5" onSubmit={submit}>

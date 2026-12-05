@@ -25,9 +25,19 @@ export type PaymentOperation = {
   type: "DEPOSIT" | "WITHDRAWAL";
   status: "PENDING" | "COMPLETED" | "FAILED";
   provider: string;
+  requires_admin_approval: boolean;
   provider_reference: string | null;
+  checkout_url: string | null;
   created_at: string;
   completed_at: string | null;
+};
+
+export type StripeConnectStatus = {
+  enabled: boolean;
+  connected: boolean;
+  payouts_enabled: boolean;
+  currently_due: string[];
+  admin_approval_threshold: string;
 };
 
 export async function getWallet(): Promise<Wallet> {
@@ -52,6 +62,26 @@ export async function createPaymentOperation(
       { type, amount },
       { headers: { "Idempotency-Key": crypto.randomUUID() } },
     )
+  ).data;
+}
+
+export async function getStripeConnectStatus(): Promise<StripeConnectStatus> {
+  return (await api.get<StripeConnectStatus>("/api/stripe-connect/status")).data;
+}
+
+export async function startStripeConnectOnboarding(): Promise<{ url: string }> {
+  return (await api.post<{ url: string }>("/api/stripe-connect/onboarding")).data;
+}
+
+export async function startPaymentCheckout(operationId: string): Promise<PaymentOperation> {
+  return (
+    await api.post<PaymentOperation>(`/api/payment-operations/${operationId}/checkout`)
+  ).data;
+}
+
+export async function processStripeWithdrawal(operationId: string): Promise<PaymentOperation> {
+  return (
+    await api.post<PaymentOperation>(`/api/payment-operations/${operationId}/process`)
   ).data;
 }
 

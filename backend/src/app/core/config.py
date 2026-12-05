@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,6 +56,10 @@ class Settings(BaseSettings):
         default=Decimal("200.00"),
         ge=0,
     )
+    STRIPE_CONNECT_ENABLED: bool = False
+    STRIPE_SECRET_KEY: SecretStr = SecretStr("")
+    STRIPE_WEBHOOK_SECRET: SecretStr = SecretStr("")
+    STRIPE_API_VERSION: str = "2026-11-18.endive"
 
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
@@ -99,6 +103,15 @@ class Settings(BaseSettings):
             if frontend_origin not in origins:
                 origins.append(frontend_origin)
         return origins
+
+    @model_validator(mode="after")
+    def validate_stripe_settings(self):
+        if self.STRIPE_CONNECT_ENABLED:
+            if not self.STRIPE_SECRET_KEY.get_secret_value().startswith("sk_test_"):
+                raise ValueError("Stripe Connect is currently restricted to test-mode API keys")
+            if not self.STRIPE_WEBHOOK_SECRET.get_secret_value():
+                raise ValueError("STRIPE_WEBHOOK_SECRET is required when Stripe Connect is enabled")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",
