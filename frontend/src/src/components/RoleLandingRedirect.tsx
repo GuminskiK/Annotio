@@ -33,5 +33,5 @@ export default function RoleLandingRedirect() {
     navigate(target, { replace: true });
   }, [isLoading, navigate, target]);
 
-  return <main className="p-8 text-center text-muted-foreground">Ładowanie...</main>;
+  return <main className="p-8 text-center text-muted-foreground">Loading...</main>;
 }

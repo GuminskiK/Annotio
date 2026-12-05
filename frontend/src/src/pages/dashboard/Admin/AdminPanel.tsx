@@ -33,7 +33,7 @@ export default function AdminPanel() {
                                     className="w-full h-full object-cover"
                                 />
                             ) : (
-                                <span className="text-gray-500 text-sm">Brak zdjęcia</span>
+                                <span className="text-gray-500 text-sm">No photo</span>
                             )}
                         </div>
 
@@ -73,13 +73,13 @@ export default function AdminPanel() {
                             variant={isActive('privacy') ? 'default' : 'outline'}
                             onClick={() => navigate('/admin/privacy')}
                         >
-                            Retencja i anonimizacja
+                            Retention and anonymization
                         </Button>
                         <Button
                             variant={isActive('payment-operations') ? 'default' : 'outline'}
                             onClick={() => navigate('/admin/payment-operations')}
                         >
-                            Operacje płatnicze
+                            Payment operations
                         </Button>
                     </CardContent>
                 </Card>

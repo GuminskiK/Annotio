@@ -54,9 +54,9 @@ return (
         <Table className="w-full">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[80px]">ID Sesji</TableHead>
-              <TableHead className="w-[150px]">Created</TableHead> {/* BRAKUJĄCY NAGŁÓWEK */}
-              <TableHead className="w-1/3">Device</TableHead> {/* Zarezerwowanie max 1/3 szerokości */}
+              <TableHead className="w-[80px]">Session ID</TableHead>
+              <TableHead className="w-[150px]">Created</TableHead>
+              <TableHead className="w-1/3">Device</TableHead>
               <TableHead>IP Address</TableHead>
               <TableHead className="text-right">Action</TableHead>
             </TableRow>
@@ -65,13 +65,13 @@ return (
             {isLoading ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center py-4"> {/* Zmieniono colSpan na 5 */}
-                  Ładowanie sesji...
+                  Loading sessions...
                 </TableCell>
               </TableRow>
             ) : sessions.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center py-4">
-                  Brak aktywnych sesji.
+                  No active sessions.
                 </TableCell>
               </TableRow>
             ) : (
@@ -79,7 +79,7 @@ return (
                 <TableRow key={session.session_id}>
                   <TableCell className="font-medium">{session.session_id}</TableCell>
                   <TableCell className="whitespace-nowrap">
-                    {new Date(session.created_at).toLocaleString()}
+                    {new Date(session.created_at).toLocaleString("en-US")}
                   </TableCell>
                   
                   {/* KLUCZOWA ZMIANA: max-width, break-words i mniejszy tekst dla długich danych urządzenia */}

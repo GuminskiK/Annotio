@@ -36,7 +36,7 @@ function ResponseFilePreview({ file }: { file: ResponseFile }) {
   }
   return (
     <a className="text-primary underline" href={file.url} target="_blank" rel="noreferrer">
-      Pobierz {file.original_name}
+      Download {file.original_name}
     </a>
   );
 }
@@ -114,7 +114,7 @@ export default function TaskAssignmentSurface({
 
   const submit = async () => {
     if (Object.values(answerFiles).some((files) => files.length > 10)) {
-      setSubmitError("Możesz dodać maksymalnie 10 plików do każdego pytania.");
+      setSubmitError("You can upload up to 10 files per question.");
       return;
     }
     setSubmitting(true);
@@ -126,7 +126,7 @@ export default function TaskAssignmentSurface({
           : { answer: answers.answer ?? "" };
       await onSubmit(payload, answerFiles);
     } catch {
-      setSubmitError("Nie udało się wysłać odpowiedzi. Sprawdź pliki i spróbuj ponownie.");
+      setSubmitError("Could not submit your response. Check the files and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -144,7 +144,7 @@ export default function TaskAssignmentSurface({
           value={typeof answers[key] === "string" ? answers[key] as string : ""}
           onChange={(event) => updateAnswer(key, event.target.value)}
           disabled={review}
-          placeholder="Wpisz odpowiedź"
+          placeholder="Enter your answer"
         />
       );
     }
@@ -194,7 +194,7 @@ export default function TaskAssignmentSurface({
           disabled={review}
           onChange={(event) => setFiles(key, event.target.files)}
         />
-        <p className="text-xs text-muted-foreground">Maksymalnie 10 plików na pytanie, do 50 MB każdy i 250 MB łącznie na zadanie.</p>
+        <p className="text-xs text-muted-foreground">Up to 10 files per question, 50 MB each, and 250 MB per task.</p>
         {(answerFiles[key] || []).map((file) => (
           <p key={`${file.name}-${file.lastModified}`} className="text-xs text-muted-foreground">
             {file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB
@@ -207,9 +207,9 @@ export default function TaskAssignmentSurface({
   return (
     <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-4xl flex-col gap-6 p-6">
       <Card>
-        <CardHeader><CardTitle>Treść zadania</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Task content</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <p className="whitespace-pre-wrap text-base">{instruction || "Brak dodatkowej instrukcji."}</p>
+          <p className="whitespace-pre-wrap text-base">{instruction || "No additional instructions."}</p>
           {view.task_content_type === "image" && view.resource_files.length > 0 && (
             <div className="space-y-3">
               <div className="flex min-h-64 items-center justify-center rounded-lg bg-muted p-3">
@@ -221,9 +221,9 @@ export default function TaskAssignmentSurface({
               </div>
               {view.resource_files.length > 1 && (
                 <div className="flex items-center justify-between">
-                  <Button variant="outline" disabled={mediaIndex === 0} onClick={() => setMediaIndex((index) => index - 1)}>Poprzednie</Button>
+                  <Button variant="outline" disabled={mediaIndex === 0} onClick={() => setMediaIndex((index) => index - 1)}>Previous</Button>
                   <span className="text-sm text-muted-foreground">{mediaIndex + 1} / {view.resource_files.length}</span>
-                  <Button variant="outline" disabled={mediaIndex === view.resource_files.length - 1} onClick={() => setMediaIndex((index) => index + 1)}>Następne</Button>
+                  <Button variant="outline" disabled={mediaIndex === view.resource_files.length - 1} onClick={() => setMediaIndex((index) => index + 1)}>Next</Button>
                 </div>
               )}
             </div>
@@ -241,7 +241,7 @@ export default function TaskAssignmentSurface({
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{view.task_answer_type === "questionnaire" ? "Ankieta" : "Odpowiedź"}</CardTitle></CardHeader>
+        <CardHeader><CardTitle>{view.task_answer_type === "questionnaire" ? "Questionnaire" : "Response"}</CardTitle></CardHeader>
         <CardContent className="space-y-5">
           {view.task_answer_type === "questionnaire"
             ? requiredQuestions.map((question, index) => (
@@ -255,12 +255,12 @@ export default function TaskAssignmentSurface({
 
           {review && view.result_files.length > 0 && (
             <section className="space-y-3 border-t pt-4">
-              <h3 className="font-medium">Pliki w odpowiedzi</h3>
+              <h3 className="font-medium">Response files</h3>
               {view.result_files.map((file) => (
                 <div key={file.id} className="space-y-2 rounded-md border p-3">
                   <p className="text-xs text-muted-foreground">
                     {file.question_key === "answer"
-                      ? "Odpowiedź"
+                      ? "Response"
                       : questions.find((question) => question.id === file.question_key)?.prompt ||
                         file.question_key}
                   </p>
@@ -277,12 +277,12 @@ export default function TaskAssignmentSurface({
           <div className="flex justify-end gap-3">
             {review ? (
               <>
-                <Button variant="destructive" onClick={() => onReview?.("reject")}>Odrzuć</Button>
-                <Button onClick={() => onReview?.("accept")}>Zatwierdź</Button>
+                <Button variant="destructive" onClick={() => onReview?.("reject")}>Reject</Button>
+                <Button onClick={() => onReview?.("accept")}>Approve</Button>
               </>
             ) : (
               <Button onClick={submit} disabled={!canSubmit || submitting}>
-                {submitting ? "Wysyłanie..." : "Wyślij odpowiedź"}
+                {submitting ? "Submitting..." : "Submit response"}
               </Button>
             )}
           </div>

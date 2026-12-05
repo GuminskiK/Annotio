@@ -18,7 +18,7 @@ export default function AdminNotifications() {
   useEffect(() => {
     getAllUsers()
       .then(setUsers)
-      .catch(() => toast.error("Nie udało się pobrać użytkowników."))
+      .catch(() => toast.error("Could not load users."))
       .finally(() => setLoadingUsers(false));
   }, []);
 
@@ -32,10 +32,10 @@ export default function AdminNotifications() {
         ...(target === "user" ? { user_id: userId } : {}),
         ...(target === "role" ? { role } : {}),
       });
-      toast.success(`Wysłano powiadomienie do ${result.recipient_count} użytkowników.`);
+      toast.success(`Notification sent to ${result.recipient_count} users.`);
       setMessage("");
     } catch {
-      toast.error("Nie udało się wysłać powiadomienia.");
+      toast.error("Could not send the notification.");
     } finally {
       setSending(false);
     }
@@ -44,43 +44,43 @@ export default function AdminNotifications() {
   return (
     <div className="mx-auto w-full max-w-2xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Wyślij powiadomienie</h1>
+        <h1 className="text-2xl font-semibold">Send a notification</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Wiadomość zostanie dodana do skrzynek wybranych użytkowników.
+          The message will be added to the inboxes of the selected users.
         </p>
       </div>
       <form className="space-y-5" onSubmit={(event) => void handleSubmit(event)}>
         <div className="space-y-2">
-          <Label htmlFor="notification-target">Odbiorcy</Label>
+          <Label htmlFor="notification-target">Recipients</Label>
           <select
             id="notification-target"
             className="h-9 w-full rounded-md border bg-background px-3 text-sm"
             value={target}
             onChange={(event) => setTarget(event.target.value as NotificationTarget)}
           >
-            <option value="all">Wszyscy użytkownicy</option>
-            <option value="role">Wybrana rola</option>
-            <option value="user">Pojedynczy użytkownik</option>
+            <option value="all">All users</option>
+            <option value="role">Selected role</option>
+            <option value="user">Single user</option>
           </select>
         </div>
         {target === "role" && (
           <div className="space-y-2">
-            <Label htmlFor="notification-role">Rola</Label>
+            <Label htmlFor="notification-role">Role</Label>
             <select
               id="notification-role"
               className="h-9 w-full rounded-md border bg-background px-3 text-sm"
               value={role}
               onChange={(event) => setRole(event.target.value as NotificationRole)}
             >
-              <option value="worker">Zleceniobiorcy</option>
-              <option value="auditor">Audytorzy</option>
-              <option value="client">Zleceniodawcy</option>
+              <option value="worker">Workers</option>
+              <option value="auditor">Auditors</option>
+              <option value="client">Requesters</option>
             </select>
           </div>
         )}
         {target === "user" && (
           <div className="space-y-2">
-            <Label htmlFor="notification-user">Użytkownik</Label>
+            <Label htmlFor="notification-user">User</Label>
             <select
               id="notification-user"
               className="h-9 w-full rounded-md border bg-background px-3 text-sm"
@@ -89,7 +89,7 @@ export default function AdminNotifications() {
               required
               disabled={loadingUsers}
             >
-              <option value="">Wybierz użytkownika</option>
+              <option value="">Select a user</option>
               {users.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.username} ({user.id})
@@ -99,7 +99,7 @@ export default function AdminNotifications() {
           </div>
         )}
         <div className="space-y-2">
-          <Label htmlFor="notification-message">Treść wiadomości</Label>
+          <Label htmlFor="notification-message">Message</Label>
           <textarea
             id="notification-message"
             className="min-h-40 w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -111,7 +111,7 @@ export default function AdminNotifications() {
           <p className="text-right text-xs text-muted-foreground">{message.length}/5000</p>
         </div>
         <Button type="submit" disabled={sending || !message.trim() || (target === "user" && !userId)}>
-          {sending ? "Wysyłanie..." : "Wyślij powiadomienie"}
+          {sending ? "Sending..." : "Send notification"}
         </Button>
       </form>
     </div>

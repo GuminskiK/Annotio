@@ -24,13 +24,13 @@ export default function Profile() {
         setIsUploading(true);
         try {
             const data = await uploadAvatarFile(file);
-            console.log("Wgrywanie zakończone sukcesem:", data);
+            console.log("Avatar upload completed:", data);
             
             const get_data = await getUserProfile("me");
             updateUser(get_data)
 
         } catch (error) {
-            console.error("Błąd podczas wgrywania:", error);
+            console.error("Error uploading avatar:", error);
         } finally {
             setIsUploading(false);
             if (fileInputRef.current) {
@@ -54,10 +54,10 @@ export default function Profile() {
                                                 <div 
                             className={`w-32 h-32 bg-gray-300 mt-10 rounded-full overflow-hidden cursor-pointer hover:opacity-80 transition-opacity flex items-center justify-center relative ${isUploading ? 'opacity-50' : ''}`}
                             onClick={handleAvatarClick}
-                            title="Kliknij, aby zmienić awatar"
+                            title="Click to change your avatar"
                         >
                             {isUploading ? (
-                                <span className="text-gray-700 text-sm font-semibold z-10 absolute">Wgrywanie...</span>
+                                <span className="text-gray-700 text-sm font-semibold z-10 absolute">Uploading...</span>
                             ) : null}
 
                             {profile?.avatar_url ? (
@@ -67,7 +67,7 @@ export default function Profile() {
                                     className="w-full h-full object-cover"
                                 />
                             ) : (
-                                !isUploading && <span className="text-gray-500 text-sm">Brak zdjęcia</span>
+                                !isUploading && <span className="text-gray-500 text-sm">No photo</span>
                             )}
                         </div>
                         

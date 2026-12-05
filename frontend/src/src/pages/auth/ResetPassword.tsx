@@ -20,22 +20,22 @@ export default function ResetPassword() {
     event.preventDefault();
     setError("");
     if (!token) {
-      setError("Link resetujący jest nieprawidłowy lub niekompletny.");
+      setError("The password reset link is invalid or incomplete.");
       return;
     }
     if (password !== confirmation) {
-      setError("Hasła nie są identyczne.");
+      setError("Passwords do not match.");
       return;
     }
     if (!passwordRequirements.every((requirement) => requirement.test(password))) {
-      setError("Hasło nie spełnia wszystkich wymagań bezpieczeństwa.");
+      setError("The password does not meet all security requirements.");
       return;
     }
     try {
       const response = await changePasswordApi(token, password);
-      setMessage(response.message || "Hasło zostało zmienione.");
+      setMessage(response.message || "Your password has been changed.");
     } catch (requestError: any) {
-      setError(requestError.response?.data?.detail || "Link resetujący wygasł lub jest nieprawidłowy.");
+      setError(requestError.response?.data?.detail || "The password reset link has expired or is invalid.");
     }
   };
 
@@ -43,18 +43,18 @@ export default function ResetPassword() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Ustaw nowe hasło</CardTitle>
-          <CardDescription>Wybierz hasło spełniające wymagania bezpieczeństwa.</CardDescription>
+          <CardTitle>Set a new password</CardTitle>
+          <CardDescription>Choose a password that meets the security requirements.</CardDescription>
         </CardHeader>
         <CardContent>
           {message ? (
-            <div className="space-y-4 text-sm"><p>{message}</p><Link className="text-primary underline underline-offset-4" to="/login">Przejdź do logowania</Link></div>
+            <div className="space-y-4 text-sm"><p>{message}</p><Link className="text-primary underline underline-offset-4" to="/login">Go to login</Link></div>
           ) : (
             <form className="space-y-5" onSubmit={handleSubmit}>
-              <div className="grid gap-2"><Label htmlFor="new-password">Nowe hasło</Label><PasswordInput id="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><PasswordRequirements password={password} inputId="new-password" /></div>
-              <div className="grid gap-2"><Label htmlFor="confirm-password">Powtórz hasło</Label><PasswordInput id="confirm-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></div>
+              <div className="grid gap-2"><Label htmlFor="new-password">New password</Label><PasswordInput id="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><PasswordRequirements password={password} inputId="new-password" /></div>
+              <div className="grid gap-2"><Label htmlFor="confirm-password">Confirm password</Label><PasswordInput id="confirm-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></div>
               {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button className="w-full" type="submit">Zmień hasło</Button>
+              <Button className="w-full" type="submit">Change password</Button>
             </form>
           )}
         </CardContent>

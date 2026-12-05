@@ -64,7 +64,7 @@ export default function ProfileSettings() {
       setIsModalOpen(true)
     } catch (error) {
       console.error("2FA Setup failed:", error)
-      toast.error("Nie udało się wygenerować danych konfiguracji 2FA.")
+      toast.error("Could not generate two-factor authentication setup data.")
     }
   }
 
@@ -82,8 +82,8 @@ export default function ProfileSettings() {
     if (!validCode) {
       toast.error(
         totpStep === "setup"
-          ? "Wprowadź poprawny 6-cyfrowy kod TOTP."
-          : "Wprowadź kod TOTP lub 8-znakowy kod zapasowy.",
+          ? "Enter a valid 6-digit TOTP code."
+          : "Enter a TOTP code or an 8-character backup code.",
       );
       return
     }
@@ -98,19 +98,19 @@ export default function ProfileSettings() {
         setBackupCodes(response.backup_codes || [])
         setCodesCopied(false)
         setTotpStep("backup")
-        toast.success("Weryfikacja dwuetapowa została pomyślnie włączona!")
+        toast.success("Two-factor authentication has been enabled.")
       } else {
         await disable2FA(totpCode)
         setIsTotpEnabledState(false)
         if (user) updateAuthUser({ ...user, is_totp_enabled: false })
-        toast.success("Weryfikacja dwuetapowa została wyłączona.")
+        toast.success("Two-factor authentication has been disabled.")
       }
       if (totpStep === "disable") {
         setIsModalOpen(false)
       }
     } catch (error: any) {
       console.error("2FA Action failed:", error)
-      toast.error(error.response?.data?.detail || "Niepoprawny kod 2FA. Spróbuj ponownie.")
+      toast.error(error.response?.data?.detail || "Invalid two-factor authentication code. Try again.")
     } finally {
       setIsSubmitting2FA(false)
     }
@@ -128,7 +128,7 @@ export default function ProfileSettings() {
     const confirmPassword = formData.get("confirm-password") as string
 
     if (!username && !password) {
-      toast.info("Nie wprowadzono żadnych zmian.")
+      toast.info("No changes were made.")
       return
     }
 
@@ -137,22 +137,22 @@ export default function ProfileSettings() {
 
     if (username) {
       if (!/^[a-zA-Z0-9]+$/.test(username)) {
-        newErrors.username = "Nazwa użytkownika może zawierać tylko litery i cyfry."
+        newErrors.username = "Username can contain only letters and numbers."
         hasError = true
       }
       if (username.length < 3 || username.length > 40) {
-        newErrors.username = "Nazwa użytkownika musi mieć od 3 do 40 znaków."
+        newErrors.username = "Username must be between 3 and 40 characters."
         hasError = true
       }
     }
 
     if (password) {
       if (strengthScore < 5) {
-        newErrors.password = "Hasło nie spełnia wszystkich wymagań bezpieczeństwa."
+        newErrors.password = "The password does not meet all security requirements."
         hasError = true
       }
       if (password !== confirmPassword) {
-        newErrors.confirmPassword = "Hasła nie są identyczne."
+        newErrors.confirmPassword = "Passwords do not match."
         hasError = true
       }
     }
@@ -172,9 +172,9 @@ export default function ProfileSettings() {
       success: () => {
         formRef.current?.reset()
         setPassword("")
-        return "Profil zaktualizowany pomyślnie."
+        return "Profile updated successfully."
       },
-      error: () => "Nie udało się zaktualizować profilu.",
+      error: () => "Could not update the profile.",
     })
   }
 
@@ -189,9 +189,9 @@ export default function ProfileSettings() {
     try {
       const updated = await addMyRole(role)
       updateAuthUser({ ...user, roles: updated.roles })
-      toast.success(role === "auditor" ? "Dodano rolę audytora." : "Dodano rolę zleceniodawcy.")
+      toast.success(role === "auditor" ? "Auditor role added." : "Requester role added.")
     } catch (requestError: any) {
-      toast.error(requestError.response?.data?.detail || "Nie udało się dodać roli.")
+      toast.error(requestError.response?.data?.detail || "Could not add the role.")
     } finally {
       setRoleUpdating(null)
     }
@@ -201,15 +201,15 @@ export default function ProfileSettings() {
     <div className="flex flex-col m-10 gap-10">
       <Card className="space-y-4 p-5">
         <div>
-          <h2 className="text-lg font-semibold">Role konta</h2>
+          <h2 className="text-lg font-semibold">Account roles</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Możesz dodać rolę audytora lub zleceniodawcy. Role są dodatkowe i nie usuwają roli worker.
+            You can add the auditor or requester role. These roles are additional and do not remove the worker role.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
           {([
-            ["auditor", "Dodaj rolę auditor"],
-            ["client", "Dodaj rolę requester"],
+            ["auditor", "Add auditor role"],
+            ["client", "Add requester role"],
           ] as const).map(([role, label]) => {
             const hasRole = user?.roles?.includes(role) ?? false
             return (
@@ -220,7 +220,7 @@ export default function ProfileSettings() {
                 disabled={hasRole || roleUpdating !== null}
                 onClick={() => void handleAddBusinessRole(role)}
               >
-                {roleUpdating === role ? "Dodawanie..." : hasRole ? `${label} — dodano` : label}
+                {roleUpdating === role ? "Adding..." : hasRole ? `${label} — added` : label}
               </Button>
             )
           })}
@@ -274,14 +274,14 @@ export default function ProfileSettings() {
         </FieldGroup>
       </form>
 
-      {/* SEKCJA KARTY 2FA */}
+      {/* Two-factor authentication */}
       <div className="flex flex-row gap-4 justify-start items-center">
         {/* Usunięto max-w-md i mx-w-full */}
         <Card className="flex flex-col items-center w-full gap-4">
           <div className="font-medium text-center">
             Two-Factor Authentication (2FA):
             <span className={isTotpEnabledState ? " text-green-600 font-semibold" : " text-destructive font-semibold"}>
-              {isTotpEnabledState ? " Włączone" : " Wyłączone"}
+              {isTotpEnabledState ? " Enabled" : " Disabled"}
             </span>
           </div>
 
@@ -290,12 +290,12 @@ export default function ProfileSettings() {
             onClick={isTotpEnabledState ? handleStart2FADisable : handleStart2FASetup}
             className="w-full"
           >
-            {isTotpEnabledState ? "Wyłącz 2FA" : "Włącz 2FA"}
+            {isTotpEnabledState ? "Disable 2FA" : "Enable 2FA"}
           </Button>
         </Card>
       </div>
 
-      {/* MODAL / DIALOG DLA AKCJI 2FA */}
+      {/* Two-factor authentication dialog */}
       <Dialog open={isModalOpen} onOpenChange={(open) => {
         if (open) {
           setIsModalOpen(true)
@@ -306,14 +306,14 @@ export default function ProfileSettings() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {totpStep === "setup" ? "Konfiguracja Weryfikacji Dwuetapowej" : totpStep === "backup" ? "Zapisz kody zapasowe" : "Wyłączanie 2FA"}
+              {totpStep === "setup" ? "Set up two-factor authentication" : totpStep === "backup" ? "Save backup codes" : "Disable 2FA"}
             </DialogTitle>
             <DialogDescription>
               {totpStep === "setup"
-                ? "Zeskanuj kod QR w aplikacji uwierzytelniającej (np. Google Authenticator), a następnie wprowadź wygenerowany kod."
+                ? "Scan the QR code with an authenticator app (such as Google Authenticator), then enter the generated code."
                 : totpStep === "backup"
-                  ? "Zapisz te kody w bezpiecznym miejscu. Zostaną wyświetlone tylko raz i nie są przechowywane w przeglądarce."
-                  : "Aby potwierdzić wyłączenie 2FA, wprowadź aktualny kod z aplikacji lub jednorazowy kod zapasowy."}
+                  ? "Store these codes somewhere safe. They are shown only once and are not stored in your browser."
+                  : "To confirm that you want to disable 2FA, enter the current code from your authenticator app or a backup code."}
             </DialogDescription>
           </DialogHeader>
 
@@ -323,7 +323,7 @@ export default function ProfileSettings() {
                 <QRCodeSVG value={qrCodeUri} size={180} />
                 {secretKey && (
                   <p className="text-xs text-muted-foreground font-mono mt-2 break-all max-w-xs text-center">
-                    Klucz opcjonalny: {secretKey}
+                    Manual setup key: {secretKey}
                   </p>
                 )}
               </div>
@@ -339,19 +339,19 @@ export default function ProfileSettings() {
                   setCodesCopied(true)
                 }}>
                   {codesCopied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-                  {codesCopied ? "Skopiowano" : "Kopiuj wszystkie kody"}
+                  {codesCopied ? "Copied" : "Copy all codes"}
                 </Button>
               </div>
             ) : <Field className="w-full">
               <FieldLabel htmlFor="totp-code" className="text-center block">
-                Kod weryfikacyjny TOTP
+                TOTP verification code
               </FieldLabel>
               <Input
                 id="totp-code"
                 type="text"
                 inputMode={totpStep === "setup" ? "numeric" : "text"}
                 maxLength={totpStep === "setup" ? 6 : 8}
-                placeholder={totpStep === "setup" ? "123456" : "Kod TOTP lub zapasowy"}
+                placeholder={totpStep === "setup" ? "123456" : "TOTP or backup code"}
                 className="text-center text-lg tracking-widest font-mono"
                 value={totpCode}
                 onChange={(event) =>
@@ -367,7 +367,7 @@ export default function ProfileSettings() {
 
           <DialogFooter className="flex gap-2 sm:justify-end">
             <Button variant="outline" onClick={closeTwoFactorModal}>
-              Zamknij
+              Close
             </Button>
             {totpStep !== "backup" && <Button
               onClick={handleConfirm2FA}
@@ -380,7 +380,7 @@ export default function ProfileSettings() {
               }
               variant={totpStep === "disable" ? "destructive" : "default"}
             >
-              {isSubmitting2FA ? "Weryfikacja..." : totpStep === "setup" ? "Włącz 2FA" : "Wyłącz 2FA"}
+              {isSubmitting2FA ? "Verifying..." : totpStep === "setup" ? "Enable 2FA" : "Disable 2FA"}
             </Button>}
           </DialogFooter>
         </DialogContent>

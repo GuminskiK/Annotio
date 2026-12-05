@@ -163,7 +163,7 @@ export const ImageNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes,
           <button 
             onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); setIsCroppingMode(true); }}
             className="p-1.5 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-            title="Przytnij zdjęcie"
+            title="Crop image"
           >
             <CropIcon size={14} />
           </button>
@@ -171,7 +171,7 @@ export const ImageNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes,
           <button 
             onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); deleteNode(); }}
             className="p-1.5 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-            title="Usuń zdjęcie"
+            title="Delete image"
           >
             <Trash2 size={14} />
           </button>
@@ -235,7 +235,7 @@ export const ImageNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes,
                 onMouseDown={cancelCrop}
                 className="flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 rounded text-xs font-medium hover:bg-gray-200"
               >
-                <X size={14} /> Anuluj
+                <X size={14} /> Cancel
               </button>
            </div>
         </div>
@@ -245,10 +245,10 @@ export const ImageNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes,
       {selected && !isCroppingMode && (
         <div className="absolute inset-0 pointer-events-none" style={{ clipPath: 'none' }}>
            {/* ----- CORNER SCALES ----- */}
-           <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nwse-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'nw')} title="Skaluj" />
-           <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nesw-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'ne')} title="Skaluj" />
-           <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nesw-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'sw')} title="Skaluj" />
-           <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nwse-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'se')} title="Skaluj" />
+           <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nwse-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'nw')} title="Resize image" />
+           <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nesw-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'ne')} title="Resize image" />
+           <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nesw-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'sw')} title="Resize image" />
+           <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 cursor-nwse-resize pointer-events-auto rounded-sm" onMouseDown={(e) => handleScaleDrag(e, 'se')} title="Resize image" />
         </div>
       )}
     </NodeViewWrapper>

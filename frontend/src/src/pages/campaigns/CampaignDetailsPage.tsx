@@ -42,7 +42,7 @@ export default function CampaignDetailsPage() {
         setCampaign(campaignData);
         setTasks(taskPage.items);
       })
-      .catch(() => setError("Nie udało się pobrać szczegółów kampanii."))
+      .catch(() => setError("Could not load campaign details."))
       .finally(() => setLoading(false));
   }, [campaignId]);
 
@@ -51,7 +51,7 @@ export default function CampaignDetailsPage() {
     try {
       setAuditors(await getCampaignAuditors(campaignId));
     } catch {
-      toast.error("Nie udało się pobrać listy audytorów kampanii.");
+      toast.error("Could not load the campaign auditor list.");
     }
   }, [campaignId, isOwner]);
 
@@ -66,23 +66,23 @@ export default function CampaignDetailsPage() {
     try {
       await inviteCampaignAuditor(campaignId, auditorUsername.trim());
       setAuditorUsername("");
-      toast.success("Audytor został przypisany do kampanii.");
+      toast.success("The auditor was assigned to the campaign.");
       await loadAuditors();
     } catch (requestError: any) {
-      toast.error(requestError.response?.data?.detail || "Nie udało się dodać audytora.");
+      toast.error(requestError.response?.data?.detail || "Could not add the auditor.");
     } finally {
       setInvitePending(false);
     }
   };
 
   const handleRemoveAuditor = async (auditor: CampaignAuditor) => {
-    if (!campaignId || !window.confirm(`Usunąć ${auditor.username} z kampanii?`)) return;
+    if (!campaignId || !window.confirm(`Remove ${auditor.username} from this campaign?`)) return;
     try {
       await removeCampaignAuditor(campaignId, auditor.auditor_id);
-      toast.success("Audytor został usunięty z kampanii.");
+      toast.success("The auditor was removed from the campaign.");
       await loadAuditors();
     } catch {
-      toast.error("Nie udało się usunąć audytora.");
+      toast.error("Could not remove the auditor.");
     }
   };
 
@@ -91,9 +91,9 @@ export default function CampaignDetailsPage() {
     setPublishPending(true);
     try {
       setCampaign(await activateCampaign(campaignId));
-      toast.success("Kampania została opublikowana.");
+      toast.success("The campaign has been published.");
     } catch (requestError: any) {
-      toast.error(requestError.response?.data?.detail || "Nie udało się opublikować kampanii.");
+      toast.error(requestError.response?.data?.detail || "Could not publish the campaign.");
     } finally {
       setPublishPending(false);
     }
@@ -104,17 +104,17 @@ export default function CampaignDetailsPage() {
     try {
       const results = await exportCampaignResults(campaignId);
       if (results.results.length === 0) {
-        toast.info("Kampania nie ma jeszcze pozytywnie zakończonych tasków z wynikami.");
+        toast.info("The campaign has no successfully completed tasks with results yet.");
         return;
       }
-      downloadJson(`kampania-${campaignId}-wyniki.json`, results);
+      downloadJson(`campaign-${campaignId}-results.json`, results);
     } catch (requestError: any) {
-      toast.error(requestError.response?.data?.detail || "Nie udało się pobrać wyników kampanii.");
+      toast.error(requestError.response?.data?.detail || "Could not download campaign results.");
     }
   };
 
-  if (loading) return <main className="p-8 text-center text-muted-foreground">Ładowanie kampanii...</main>;
-  if (error || !campaign) return <main className="p-8 text-center text-destructive">{error || "Nie znaleziono kampanii."}</main>;
+  if (loading) return <main className="p-8 text-center text-muted-foreground">Loading campaign...</main>;
+  if (error || !campaign) return <main className="p-8 text-center text-destructive">{error || "Campaign not found."}</main>;
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
@@ -126,9 +126,9 @@ export default function CampaignDetailsPage() {
           </div>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm sm:grid-cols-3 items-center">
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize"> Status: {campaign.status}</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Akceptacja: {campaign.acceptance_strategy}</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Zablokowany budżet: {campaign.locked_budget ?? "—"}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Status: {campaign.status}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Acceptance: {campaign.acceptance_strategy}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Locked budget: {campaign.locked_budget ?? "—"}</span>
         </CardContent>
       </Card>
 
@@ -139,10 +139,10 @@ export default function CampaignDetailsPage() {
           <CardContent>
             <div className="sm:col-span-2">
               <Button onClick={() => void handlePublish()} disabled={publishPending || tasks.length === 0}>
-                {publishPending ? "Publikowanie..." : "Opublikuj kampanię"}
+                {publishPending ? "Publishing..." : "Publish campaign"}
               </Button>
               {tasks.length === 0 && (
-                <p className="mt-2 text-xs text-muted-foreground">Dodaj co najmniej jeden task przed publikacją.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Add at least one task before publishing.</p>
               )}
             </div>
           </CardContent>
@@ -151,33 +151,33 @@ export default function CampaignDetailsPage() {
 
       {isOwner && (
         <Card className="mt-6">
-          <CardHeader><CardTitle className="text-left text-lg">Audytorzy kampanii</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-left text-lg">Campaign auditors</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground pb-2 text-left">
-              Dodaj istniejące konto z rolą auditor. Przypisany audytor może oceniać przesłane wyniki tej kampanii.
+              Add an existing account with the auditor role. Assigned auditors can review submissions for this campaign.
             </p>
             <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void handleInviteAuditor(event)}>
               <Input
                 value={auditorUsername}
                 onChange={(event) => setAuditorUsername(event.target.value)}
-                placeholder="Nazwa użytkownika audytora"
+                placeholder="Auditor username"
                 minLength={3}
                 maxLength={40}
                 required
               />
               <Button type="submit" disabled={invitePending}>
-                {invitePending ? "Dodawanie..." : "Dodaj audytora"}
+                {invitePending ? "Adding..." : "Add auditor"}
               </Button>
             </form>
             {auditors.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Do kampanii nie przypisano jeszcze audytorów.</p>
+              <p className="text-sm text-muted-foreground">No auditors have been assigned to this campaign yet.</p>
             ) : (
               <ul className="space-y-2">
                 {auditors.map((auditor) => (
                   <li key={auditor.auditor_id} className="flex items-center justify-between gap-3 rounded-md border p-3">
                     <span>{auditor.username}</span>
                     <Button type="button" variant="outline" size="sm" onClick={() => void handleRemoveAuditor(auditor)}>
-                      Usuń
+                      Remove
                     </Button>
                   </li>
                 ))}
@@ -188,18 +188,18 @@ export default function CampaignDetailsPage() {
       )}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Taski kampanii</h2>
+          <h2 className="text-xl font-semibold">Campaign tasks</h2>
           {isOwner && (
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => navigate(`/tasks/new?campaign_id=${campaign.id}`)}>Dodaj task</Button>
+              <Button onClick={() => navigate(`/tasks/new?campaign_id=${campaign.id}`)}>Add task</Button>
               <Button variant="outline" onClick={() => void handleCampaignExport()}>
-                Pobierz wyniki zakończonych tasków
+                Download completed task results
               </Button>
             </div>
           )}
         </div>
         {tasks.length === 0 ? (
-          <Card><CardContent className="p-6 text-sm text-muted-foreground">Ta kampania nie ma jeszcze tasków.</CardContent></Card>
+          <Card><CardContent className="p-6 text-sm text-muted-foreground">This campaign has no tasks yet.</CardContent></Card>
         ) : (
           <Card>
             <CardContent className="p-0">
@@ -209,9 +209,9 @@ export default function CampaignDetailsPage() {
                     <tr>
                       <th className="p-4">Task</th>
                       <th className="p-4">Reward</th>
-                      <th className="p-4">Wymagane wykonania</th>
-                      <th className="p-4">Treść</th>
-                      <th className="p-4">Odpowiedź</th>
+                      <th className="p-4">Required submissions</th>
+                      <th className="p-4">Content</th>
+                      <th className="p-4">Response</th>
                       <th className="p-4" />
                     </tr>
                   </thead>
@@ -220,7 +220,7 @@ export default function CampaignDetailsPage() {
                       <tr key={task.id} className="border-b last:border-0">
                         <td className="max-w-sm p-4">
                           <p className="line-clamp-2 font-medium">
-                            {String(task.data_json.instruction || "Task bez tytułu")}
+                            {String(task.data_json.instruction || "Untitled task")}
                           </p>
                         </td>
                         <td className="p-4">{task.reward}</td>
@@ -233,7 +233,7 @@ export default function CampaignDetailsPage() {
                             size="sm"
                             onClick={() => navigate(`/tasks/${task.id}/details`)}
                           >
-                            Szczegóły
+                            Details
                           </Button>
                         </td>
                       </tr>

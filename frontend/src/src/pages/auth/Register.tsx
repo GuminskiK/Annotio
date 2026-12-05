@@ -23,11 +23,11 @@ export default function Register() {
     setError("");
 
     if (password !== confirmation) {
-      setError("Hasła nie są identyczne.");
+      setError("Passwords do not match.");
       return;
     }
     if (!passwordRequirements.every((requirement) => requirement.test(password))) {
-      setError("Hasło nie spełnia wszystkich wymagań bezpieczeństwa.");
+      setError("The password does not meet all security requirements.");
       return;
     }
 
@@ -35,7 +35,7 @@ export default function Register() {
       await createUser({ username, email, plain_password: password });
       setCreated(true);
     } catch (requestError: any) {
-      setError(requestError.response?.data?.detail || "Nie udało się utworzyć konta.");
+      setError(requestError.response?.data?.detail || "Could not create the account.");
     }
   };
 
@@ -61,7 +61,7 @@ export default function Register() {
                 <Input id="register-username" value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={40} pattern="[a-zA-Z0-9_\-]+" required />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="register-email">E-mail</Label>
+                <Label htmlFor="register-email">Email</Label>
                 <Input id="register-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
               </div>
               <div className="grid gap-2">

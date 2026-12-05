@@ -27,7 +27,7 @@ export default function AdminRanking() {
         if (active) setRanking(results);
       })
       .catch(() => {
-        if (active) toast.error("Nie udało się pobrać rankingu.");
+        if (active) toast.error("Could not load the ranking.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -49,35 +49,35 @@ export default function AdminRanking() {
   return (
     <div className="flex h-full w-full flex-col gap-4 text-left">
       <div>
-        <h1 className="text-2xl font-semibold">Ranking użytkowników</h1>
+        <h1 className="text-2xl font-semibold">User ranking</h1>
         <p className="text-sm text-muted-foreground">
-          Użytkownicy z minimalną liczbą zakończonych zadań, sortowani po odsetku odrzuceń.
+          Users with the minimum number of completed tasks, sorted by rejection rate.
         </p>
       </div>
       <Input
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Szukaj po nazwie użytkownika lub ID"
-        aria-label="Szukaj użytkownika w rankingu"
+        placeholder="Search by username or ID"
+        aria-label="Search users in the ranking"
       />
       <Card className="min-h-0 flex-1">
         <CardContent className="h-full overflow-auto p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Miejsce</TableHead>
-                <TableHead>Użytkownik</TableHead>
-                <TableHead>Odrzucone</TableHead>
-                <TableHead>Łącznie</TableHead>
-                <TableHead>Odsetek odrzuceń</TableHead>
-                <TableHead className="text-right">Akcja</TableHead>
+                <TableHead>Rank</TableHead>
+                <TableHead>User</TableHead>
+                <TableHead>Rejected</TableHead>
+                <TableHead>Total</TableHead>
+                <TableHead>Rejection rate</TableHead>
+                <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center">Ładowanie rankingu...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-8 text-center">Loading ranking...</TableCell></TableRow>
               ) : filteredRanking.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">Brak pasujących użytkowników.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No matching users.</TableCell></TableRow>
               ) : filteredRanking.map((entry) => (
                 <TableRow key={entry.user_id}>
                   <TableCell>{ranking.indexOf(entry) + 1}</TableCell>
@@ -90,7 +90,7 @@ export default function AdminRanking() {
                   <TableCell>{(entry.rejection_rate * 100).toFixed(1)}%</TableCell>
                   <TableCell className="text-right">
                     <Button size="sm" variant="outline" onClick={() => navigate(`/user/settings/${entry.user_id}`)}>
-                      Szczegóły użytkownika
+                      User details
                     </Button>
                   </TableCell>
                 </TableRow>

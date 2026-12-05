@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 const money = (amount: string | number) =>
-  new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" }).format(Number(amount));
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "PLN" }).format(Number(amount));
 
 export default function WalletPage() {
   const { user } = useAuth();
@@ -43,7 +43,7 @@ export default function WalletPage() {
       setTransactions(transactionResult);
       setOperations(operationResult);
     } catch {
-      toast.error("Nie udało się pobrać danych portfela.");
+      toast.error("Could not load wallet data.");
     } finally {
       setLoading(false);
     }
@@ -57,21 +57,21 @@ export default function WalletPage() {
     event.preventDefault();
     const parsedAmount = Number(amount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      toast.error("Podaj poprawną kwotę większą od zera.");
+      toast.error("Enter a valid amount greater than zero.");
       return;
     }
     if (type === "DEPOSIT" && !canDeposit) {
-      toast.error("Wpłaty są dostępne tylko dla zleceniodawców.");
+      toast.error("Deposits are only available to requesters.");
       return;
     }
     setSubmitting(true);
     try {
       await createPaymentOperation(type, parsedAmount.toFixed(2));
       setAmount("");
-      toast.success("Wniosek o operację płatniczą został wysłany do zatwierdzenia.");
+      toast.success("Your payment operation request has been submitted for approval.");
       await loadWalletData();
     } catch {
-      toast.error("Nie udało się złożyć wniosku. Sprawdź saldo i spróbuj ponownie.");
+      toast.error("Could not submit your request. Check your balance and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -80,17 +80,17 @@ export default function WalletPage() {
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6 text-left">
       <div>
-        <h1 className="text-2xl font-semibold">Portfel i transakcje</h1>
-        <p className="text-sm text-muted-foreground">Saldo, historia oraz wnioski o wpłatę i wypłatę.</p>
+        <h1 className="text-2xl font-semibold">Wallet and transactions</h1>
+        <p className="text-sm text-muted-foreground">Balance, transaction history, and deposit or withdrawal requests.</p>
       </div>
       {wallet && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Card><CardHeader><CardTitle className="text-base">Dostępne saldo</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.available_balance)}</CardContent></Card>
-          <Card><CardHeader><CardTitle className="text-base">Środki zablokowane</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.locked_balance)}</CardContent></Card>
+          <Card><CardHeader><CardTitle className="text-base">Available balance</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.available_balance)}</CardContent></Card>
+          <Card><CardHeader><CardTitle className="text-base">Locked funds</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{money(wallet.locked_balance)}</CardContent></Card>
         </div>
       )}
       <Card>
-        <CardHeader><CardTitle>Nowa wpłata lub wypłata</CardTitle></CardHeader>
+        <CardHeader><CardTitle>New deposit or withdrawal</CardTitle></CardHeader>
         <CardContent>
           <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(event) => void submitOperation(event)}>
             <select
@@ -98,8 +98,8 @@ export default function WalletPage() {
               value={type}
               onChange={(event) => setType(event.target.value as "DEPOSIT" | "WITHDRAWAL")}
             >
-              {canDeposit && <option value="DEPOSIT">Wpłata</option>}
-              <option value="WITHDRAWAL">Wypłata</option>
+              {canDeposit && <option value="DEPOSIT">Deposit</option>}
+              <option value="WITHDRAWAL">Withdrawal</option>
             </select>
             <Input
               type="number"
@@ -107,40 +107,40 @@ export default function WalletPage() {
               step="0.01"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              placeholder="Kwota (PLN)"
+              placeholder="Amount (PLN)"
               required
             />
-            <Button type="submit" disabled={submitting}>{submitting ? "Wysyłanie..." : "Wyślij"}</Button>
+            <Button type="submit" disabled={submitting}>{submitting ? "Submitting..." : "Submit"}</Button>
           </form>
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Operacje płatnicze</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Payment operations</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           {operations.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Brak zarejestrowanych operacji.</p>
+            <p className="text-sm text-muted-foreground">No payment operations found.</p>
           ) : operations.map((operation) => (
             <div key={operation.id} className="flex flex-wrap justify-between gap-2 rounded-md border p-3 text-sm">
-              <span>{operation.type === "DEPOSIT" ? "Wpłata" : "Wypłata"} · {money(operation.amount)}</span>
+              <span>{operation.type === "DEPOSIT" ? "Deposit" : "Withdrawal"} · {money(operation.amount)}</span>
               <span className="text-muted-foreground">
-                {new Date(operation.created_at).toLocaleString()} · {operation.status === "PENDING" ? "Oczekuje" : operation.status === "COMPLETED" ? "Zrealizowana" : "Odrzucona"}
+                {new Date(operation.created_at).toLocaleString("en-US")} · {operation.status === "PENDING" ? "Pending" : operation.status === "COMPLETED" ? "Completed" : "Rejected"}
               </span>
             </div>
           ))}
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Historia transakcji</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Transaction history</CardTitle></CardHeader>
         <CardContent className="space-y-2">
-          {loading ? <p className="text-sm text-muted-foreground">Ładowanie historii...</p> : transactions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Brak zarejestrowanych transakcji.</p>
+          {loading ? <p className="text-sm text-muted-foreground">Loading transaction history...</p> : transactions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No transactions found.</p>
           ) : transactions.map((transaction) => (
             <div key={transaction.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-3 last:border-0">
               <div>
                 <p className="font-medium">
-                  {transaction.type === "DEPOSIT" ? "Wpłata" : transaction.type === "WITHDRAWAL" ? "Wypłata" : transaction.description || transaction.type}
+                  {transaction.type === "DEPOSIT" ? "Deposit" : transaction.type === "WITHDRAWAL" ? "Withdrawal" : transaction.description || transaction.type}
                 </p>
-                <p className="text-xs text-muted-foreground">{new Date(transaction.created_at).toLocaleString()} · {transaction.type}</p>
+                <p className="text-xs text-muted-foreground">{new Date(transaction.created_at).toLocaleString("en-US")} · {transaction.type}</p>
               </div>
               <span className="font-semibold">{money(transaction.amount)}</span>
             </div>

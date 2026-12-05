@@ -53,7 +53,7 @@ export default function Login() {
 
       } catch (error: any) {
 
-        setErrorMessage(error?.response?.data?.detail || "Nieprawidłowy login lub hasło.");
+        setErrorMessage(error?.response?.data?.detail || "Invalid username or password.");
         console.error('Login failed:', error);
       }
 
@@ -66,7 +66,7 @@ export default function Login() {
           navigate('/home');
         }
       } catch (error: any) {
-        setErrorMessage(error?.response?.data?.detail || "Nieprawidłowy kod 2FA.");
+        setErrorMessage(error?.response?.data?.detail || "Invalid two-factor authentication code.");
         console.error('2FA validation failed:', error);
       }
     }
@@ -81,7 +81,7 @@ export default function Login() {
           </CardTitle>
           {step === 2 && (
             <CardDescription className="text-center mt-2">
-              Wprowadź kod z aplikacji uwierzytelniającej.
+              Enter the code from your authenticator app.
             </CardDescription>
           )}
         </CardHeader>
@@ -144,7 +144,7 @@ export default function Login() {
               ) : (
                 // --- KROK 2: KOD 2FA ---
                 <div className="grid gap-2">
-                  <Label htmlFor="mfa_code">Kod 2FA (TOTP)</Label>
+                  <Label htmlFor="mfa_code">Two-factor authentication code</Label>
                   <Input
                     id="mfa_code"
                     name="mfa_code"
@@ -152,7 +152,7 @@ export default function Login() {
                     inputMode="text"
                     pattern="[A-Za-z0-9]{6,8}"
                     maxLength={8}
-                    placeholder="Kod TOTP lub zapasowy"
+                    placeholder="TOTP or backup code"
                     autoComplete="one-time-code"
                     required
                   />
@@ -194,7 +194,7 @@ export default function Login() {
                   setErrorMessage(null);
                 }}
               >
-                Wróć
+                Back
               </Button>
             )}
           </form>

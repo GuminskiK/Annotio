@@ -48,7 +48,7 @@ export default function AdminMonitoring() {
     setAggregateStats({
       cpuPercent: availableStats.reduce((total, stats) => total + stats.cpu_percent, 0),
       memoryUsageMb: availableStats.reduce((total, stats) => total + stats.memory_usage_mb, 0),
-      memoryLimitMb: availableStats.reduce((total, stats) => total + stats.memory_limit_mb, 0),
+      memoryLimitMb: Math.max(0, ...availableStats.map((stats) => stats.memory_limit_mb)),
       availableCount: availableStats.length,
       runningCount: runningContainers.length,
     });
@@ -67,7 +67,7 @@ export default function AdminMonitoring() {
           : results[0]?.name ?? "",
       );
     } catch {
-      setError("Nie udało się pobrać kontenerów. Sprawdź dostęp API do Docker Engine.");
+      setError("Could not load containers. Check API access to the Docker Engine.");
       setContainers([]);
       setSelected("");
     } finally {
@@ -82,7 +82,7 @@ export default function AdminMonitoring() {
       setHealthCheck(await getHealthCheck());
     } catch {
       setHealthCheck(null);
-      setHealthError("Nie udało się wykonać HealthChecka.");
+      setHealthError("The health check failed.");
     } finally {
       setHealthLoading(false);
     }
@@ -96,14 +96,14 @@ export default function AdminMonitoring() {
       setLogs(logsResult.map(stripAnsi));
     } catch {
       setLogs([]);
-      toast.error("Nie udało się pobrać logów kontenera.");
+      toast.error("Could not load container logs.");
     }
     if (container?.state.toLowerCase() === "running") {
       try {
         setStats(await getContainerStats(containerName));
       } catch {
         setStats(null);
-        toast.error("Nie udało się pobrać statystyk kontenera.");
+        toast.error("Could not load container statistics.");
       }
     } else {
       setStats(null);
@@ -134,15 +134,15 @@ export default function AdminMonitoring() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Monitoring</h1>
-          <p className="text-sm text-muted-foreground">Statusy, zasoby i logi kontenerów Annotio.</p>
+          <p className="text-sm text-muted-foreground">Annotio container status, resource usage, and logs.</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => void runHealthCheck()} disabled={healthLoading}>
             <RefreshCw className="mr-2 h-4 w-4" />
-            {healthLoading ? "Sprawdzanie..." : "HealthCheck"}
+            {healthLoading ? "Checking..." : "Health check"}
           </Button>
           <Button variant="outline" onClick={() => void loadContainers()} disabled={loading}>
-            <RefreshCw className="mr-2 h-4 w-4" />Odśwież
+            <RefreshCw className="mr-2 h-4 w-4" />Refresh
           </Button>
         </div>
       </div>
@@ -152,11 +152,11 @@ export default function AdminMonitoring() {
         <div className="grid gap-3 md:grid-cols-2">
           {healthCheck && (
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">HealthCheck: {healthCheck.status}</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Health check: {healthCheck.status}</CardTitle></CardHeader>
               <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
-                <p>DB: {healthCheck.checks.db.ok ? "OK" : "Błąd"}</p>
-                <p>Redis: {healthCheck.checks.redis.ok ? "OK" : "Błąd"}</p>
-                <p>Dysk wolny: {healthCheck.checks.disk.free_percent}%</p>
+                <p>Database: {healthCheck.checks.db.ok ? "OK" : "Error"}</p>
+                <p>Redis: {healthCheck.checks.redis.ok ? "OK" : "Error"}</p>
+                <p>Free disk space: {healthCheck.checks.disk.free_percent}%</p>
               </CardContent>
             </Card>
           )}
@@ -164,7 +164,7 @@ export default function AdminMonitoring() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">
-                  Łączne zasoby ({aggregateStats.availableCount}/{aggregateStats.runningCount} kontenerów)
+                  Aggregate resources ({aggregateStats.availableCount}/{aggregateStats.runningCount} containers)
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
@@ -178,13 +178,13 @@ export default function AdminMonitoring() {
         </div>
       )}
       {loading ? (
-        <p className="text-muted-foreground">Pobieranie kontenerów...</p>
+        <p className="text-muted-foreground">Loading containers...</p>
       ) : containers.length === 0 ? (
-        <Card><CardContent className="p-6 text-sm text-muted-foreground">Nie znaleziono kontenerów Annotio.</CardContent></Card>
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">No Annotio containers found.</CardContent></Card>
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.5fr)]">
           <Card className="min-h-0">
-            <CardHeader><CardTitle className="flex items-center gap-2"><Server className="h-4 w-4" />Kontenery</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="flex items-center gap-2"><Server className="h-4 w-4" />Containers</CardTitle></CardHeader>
             <CardContent className="space-y-2 overflow-y-auto">
               {containers.map((container) => (
                 <button
@@ -221,17 +221,17 @@ export default function AdminMonitoring() {
             )}
             <Card className="flex min-h-0 flex-1 flex-col">
               <CardHeader className="flex-row items-center justify-between">
-                <CardTitle>Ostatnie logi</CardTitle>
+                <CardTitle>Recent logs</CardTitle>
                 <Button variant="outline" size="sm" onClick={() => selected && void loadDetails(selected)} disabled={!selected || logsLoading}>
-                  <RefreshCw className="mr-2 h-4 w-4" />Odśwież logi
+                  <RefreshCw className="mr-2 h-4 w-4" />Refresh logs
                 </Button>
               </CardHeader>
               <CardContent className="min-h-0 flex-1 overflow-auto text-left">
                 {logsLoading ? (
-                  <p className="w-full text-left text-sm text-muted-foreground">Pobieranie logów...</p>
+                  <p className="w-full text-left text-sm text-muted-foreground">Loading logs...</p>
                 ) : (
                   <pre className="min-h-40 w-full whitespace-pre-wrap break-words rounded-md bg-muted p-4 text-left font-mono text-xs">
-                    {logs.length ? logs.join("\n") : "Brak logów do wyświetlenia."}
+                    {logs.length ? logs.join("\n") : "No logs to display."}
                   </pre>
                 )}
               </CardContent>

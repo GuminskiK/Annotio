@@ -78,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return false;
     } catch (error) {
-      console.error("Błąd podczas wylogowywania:", error);
+      console.error("Error while logging out:", error);
       return false;
     }
   }, []);

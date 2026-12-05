@@ -54,23 +54,23 @@ export default function TasksPage() {
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-6 p-6">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle className="flex items-center gap-2 text-base"><SlidersHorizontal className="h-4 w-4" />Filtry</CardTitle>
-          <Button variant="ghost" size="icon" title={filtersOpen ? "Zwiń filtry" : "Rozwiń filtry"} onClick={() => setFiltersOpen((open) => !open)}>
+          <CardTitle className="flex items-center gap-2 text-base"><SlidersHorizontal className="h-4 w-4" />Filters</CardTitle>
+          <Button variant="ghost" size="icon" title={filtersOpen ? "Collapse filters" : "Expand filters"} onClick={() => setFiltersOpen((open) => !open)}>
             {filtersOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </Button>
         </CardHeader>
         {filtersOpen && <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div><Label className="mb-2">Reward od</Label><Input type="number" step="0.01" value={filters.reward_min} onChange={(e) => updateFilter("reward_min", e.target.value)} /></div>
-          <div><Label className="mb-2">Reward do</Label><Input type="number" step="0.01" value={filters.reward_max} onChange={(e) => updateFilter("reward_max", e.target.value)} /></div>
-          <div><Label className="mb-2">Czas od (min)</Label><Input type="number" value={filters.time_limit_min} onChange={(e) => updateFilter("time_limit_min", e.target.value)} /></div>
-          <div><Label className="mb-2">Czas do (min)</Label><Input type="number" value={filters.time_limit_max} onChange={(e) => updateFilter("time_limit_max", e.target.value)} /></div>
-          <div><Label className="mb-2">Reward sortowanie</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.reward_order} onChange={(e) => updateFilter("reward_order", e.target.value)}><option value="">Brak</option><option value="asc">Rosnąco</option><option value="desc">Malejąco</option></select></div>
-          <div><Label className="mb-2">Czas sortowanie</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.time_order} onChange={(e) => updateFilter("time_order", e.target.value)}><option value="">Brak</option><option value="asc">Rosnąco</option><option value="desc">Malejąco</option></select></div>
-          <div><Label className="mb-2">Typ treści</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.task_content_type} onChange={(e) => updateFilter("task_content_type", e.target.value)}><option value="">Wszystkie</option>{contentTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></div>
-          <div><Label className="mb-2">Typ odpowiedzi</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.task_answer_type} onChange={(e) => updateFilter("task_answer_type", e.target.value)}><option value="">Wszystkie</option>{answerTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></div>
+          <div><Label className="mb-2">Minimum reward</Label><Input type="number" step="0.01" value={filters.reward_min} onChange={(e) => updateFilter("reward_min", e.target.value)} /></div>
+          <div><Label className="mb-2">Maximum reward</Label><Input type="number" step="0.01" value={filters.reward_max} onChange={(e) => updateFilter("reward_max", e.target.value)} /></div>
+          <div><Label className="mb-2">Minimum time (min)</Label><Input type="number" value={filters.time_limit_min} onChange={(e) => updateFilter("time_limit_min", e.target.value)} /></div>
+          <div><Label className="mb-2">Maximum time (min)</Label><Input type="number" value={filters.time_limit_max} onChange={(e) => updateFilter("time_limit_max", e.target.value)} /></div>
+          <div><Label className="mb-2">Sort by reward</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.reward_order} onChange={(e) => updateFilter("reward_order", e.target.value)}><option value="">None</option><option value="asc">Ascending</option><option value="desc">Descending</option></select></div>
+          <div><Label className="mb-2">Sort by time</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.time_order} onChange={(e) => updateFilter("time_order", e.target.value)}><option value="">None</option><option value="asc">Ascending</option><option value="desc">Descending</option></select></div>
+          <div><Label className="mb-2">Content type</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.task_content_type} onChange={(e) => updateFilter("task_content_type", e.target.value)}><option value="">All</option>{contentTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></div>
+          <div><Label className="mb-2">Response type</Label><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={filters.task_answer_type} onChange={(e) => updateFilter("task_answer_type", e.target.value)}><option value="">All</option>{answerTypes.map((type) => <option key={type} value={type}>{type.replace(/_/g, " ")}</option>)}</select></div>
           <div className="lg:col-span-2"><Label className="mb-2">Owner ID</Label><Input value={filters.owner_id} onChange={(e) => updateFilter("owner_id", e.target.value)} /></div>
           <div className="lg:col-span-2"><Label className="mb-2">Campaign ID</Label><Input value={filters.campaign_id} onChange={(e) => updateFilter("campaign_id", e.target.value)} /></div>
-          <Button className="sm:col-span-2 lg:col-span-4" variant="outline" onClick={() => loadTasks().catch(console.error)}>Zastosuj filtry</Button>
+          <Button className="sm:col-span-2 lg:col-span-4" variant="outline" onClick={() => loadTasks().catch(console.error)}>Apply filters</Button>
         </CardContent>}
       </Card>
       <Card>
@@ -81,10 +81,10 @@ export default function TasksPage() {
                 <tr>
                   <th className="p-4">Task</th>
                   <th className="p-4">Reward</th>
-                  <th className="p-4">Czas</th>
-                  <th className="p-4">Treść</th>
-                  <th className="p-4">Odpowiedź</th>
-                  <th className="p-4">Kampania</th>
+                  <th className="p-4">Time</th>
+                  <th className="p-4">Content</th>
+                  <th className="p-4">Response</th>
+                  <th className="p-4">Campaign</th>
                   <th className="p-4" />
                 </tr>
               </thead>
@@ -93,7 +93,7 @@ export default function TasksPage() {
                   <tr key={task.id} className="border-b last:border-0">
                     <td className="max-w-sm p-4">
                       <p className="line-clamp-2 font-medium">
-                        {String(task.data_json.instruction || "Task bez tytułu")}
+                        {String(task.data_json.instruction || "Untitled task")}
                       </p>
                     </td>
                     <td className="p-4">{task.reward}</td>
@@ -106,12 +106,12 @@ export default function TasksPage() {
                         className="h-auto p-0 text-left"
                         onClick={() => navigate(`/campaigns/${task.campaign_id}/worker`)}
                       >
-                        {task.campaign_title || "Kampania"}
+                        {task.campaign_title || "Campaign"}
                       </Button>
                     </td>
                     <td className="p-4">
                       <Button size="sm" onClick={() => navigate(`/tasks/${task.id}/execute`)}>
-                        Wykonaj
+                        Start task
                       </Button>
                     </td>
                   </tr>
@@ -119,7 +119,7 @@ export default function TasksPage() {
                 {tasks.length === 0 && (
                   <tr>
                     <td className="p-8 text-center text-muted-foreground" colSpan={7}>
-                      Brak zadań dla wybranych filtrów.
+                      No tasks match the selected filters.
                     </td>
                   </tr>
                 )}
@@ -128,7 +128,7 @@ export default function TasksPage() {
           </div>
         </CardContent>
       </Card>
-      <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Strona {page} z {Math.max(pages, 1)}</span><div className="flex gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Poprzednia</Button><Button variant="outline" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Następna</Button></div></div>
+      <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Page {page} of {Math.max(pages, 1)}</span><div className="flex gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</Button><Button variant="outline" disabled={page >= pages} onClick={() => setPage((current) => current + 1)}>Next</Button></div></div>
     </main>
   );
 }

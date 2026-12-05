@@ -19,7 +19,7 @@ export default function ForgotPassword() {
       await requestPasswordResetApi(email);
       setSent(true);
     } catch (requestError: any) {
-      setError(requestError.response?.data?.detail || "Nie udało się wysłać wiadomości.");
+      setError(requestError.response?.data?.detail || "Could not send the message.");
     }
   };
 
@@ -27,8 +27,8 @@ export default function ForgotPassword() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Reset hasła</CardTitle>
-          <CardDescription>Podaj adres e-mail przypisany do konta.</CardDescription>
+          <CardTitle>Reset password</CardTitle>
+          <CardDescription>Enter the email address associated with your account.</CardDescription>
         </CardHeader>
         <CardContent>
           {sent ? (
@@ -39,7 +39,7 @@ export default function ForgotPassword() {
           ) : (
             <form className="space-y-5" onSubmit={handleSubmit}>
               <div className="grid gap-2">
-                <Label htmlFor="reset-email">E-mail</Label>
+                <Label htmlFor="reset-email">Email</Label>
                 <Input id="reset-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}

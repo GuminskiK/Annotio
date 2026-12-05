@@ -17,7 +17,7 @@ export default function NotificationInbox() {
       setError("");
       setNotifications(await getMyNotifications());
     } catch {
-      setError("Nie udało się pobrać powiadomień.");
+      setError("Could not load notifications.");
     } finally {
       setLoading(false);
     }
@@ -35,18 +35,18 @@ export default function NotificationInbox() {
       );
       window.dispatchEvent(new Event("notifications:changed"));
     } catch {
-      setError("Nie udało się oznaczyć powiadomienia jako przeczytanego.");
+      setError("Could not mark the notification as read.");
     }
   };
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Powiadomienia</h1>
+      <h1 className="text-2xl font-semibold">Notifications</h1>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {loading ? (
-        <p className="text-muted-foreground">Ładowanie powiadomień...</p>
+        <p className="text-muted-foreground">Loading notifications...</p>
       ) : notifications.length === 0 ? (
-        <p className="text-muted-foreground">Nie masz jeszcze powiadomień.</p>
+        <p className="text-muted-foreground">You don't have any notifications yet.</p>
       ) : (
         notifications.map((notification) => (
           <Card key={notification.id} className={`flex-row items-stretch justify-between ${notification.read_at ? "opacity-75" : "border-primary"}`}>
@@ -55,17 +55,17 @@ export default function NotificationInbox() {
                 {notification.message}
               </p>
               <p className="text-xs text-muted-foreground pt-2">
-                {new Date(notification.created_at).toLocaleString()}
+                {new Date(notification.created_at).toLocaleString("en-US")}
               </p>
             </CardContent>
             <CardHeader className="flex shrink-0 items-center justify-end p-4">
               {!notification.read_at && (
                 <Button size="sm" variant="outline" onClick={() => void handleMarkRead(notification.id)}>
-                  Oznacz jako przeczytane
+                  Mark as read
                 </Button>
               )}
               {notification.read_at && (
-                <span className="text-xs text-muted-foreground">Przeczytane</span>
+                <span className="text-xs text-muted-foreground">Read</span>
               )}
             </CardHeader>
           </Card>

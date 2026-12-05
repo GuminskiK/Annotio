@@ -18,7 +18,7 @@ export default function MyTasksPage() {
         setTasks(myTasks);
         setCampaigns(myCampaigns);
       })
-      .catch(() => setError("Nie udało się pobrać tasków lub kampanii."))
+      .catch(() => setError("Could not load tasks or campaigns."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -28,15 +28,15 @@ export default function MyTasksPage() {
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Moje taski</h1>
+          <h1 className="text-2xl font-semibold">My tasks</h1>
         </div>
-        <Button onClick={() => navigate("/tasks/new")}>Utwórz task</Button>
+        <Button onClick={() => navigate("/tasks/new")}>Create task</Button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {loading ? (
-        <p className="text-muted-foreground">Ładowanie tasków...</p>
+        <p className="text-muted-foreground">Loading tasks...</p>
       ) : tasks.length === 0 ? (
-        <Card><CardContent className="p-8 text-center text-muted-foreground">Nie masz jeszcze tasków.</CardContent></Card>
+        <Card><CardContent className="p-8 text-center text-muted-foreground">You don't have any tasks yet.</CardContent></Card>
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -46,9 +46,9 @@ export default function MyTasksPage() {
                   <tr>
                     <th className="p-4">Task</th>
                     <th className="p-4">Reward</th>
-                    <th className="p-4">Wymagane wykonania</th>
-                    <th className="p-4">Treść</th>
-                    <th className="p-4">Odpowiedź</th>
+                    <th className="p-4">Required submissions</th>
+                    <th className="p-4">Content</th>
+                    <th className="p-4">Response</th>
                     <th className="p-4">Campaign</th>
                     <th className="p-4" />
                   </tr>
@@ -58,7 +58,7 @@ export default function MyTasksPage() {
                     <tr key={task.id} className="border-b last:border-0">
                       <td className="max-w-sm p-4">
                         <p className="line-clamp-2 font-medium">
-                          {String(task.data_json.instruction || "Task bez tytułu")}
+                          {String(task.data_json.instruction || "Untitled task")}
                         </p>
                       </td>
                       <td className="p-4">{task.reward}</td>
@@ -72,7 +72,7 @@ export default function MyTasksPage() {
                           size="sm"
                           onClick={() => navigate(`/tasks/${task.id}/details`)}
                         >
-                          Szczegóły
+                          Details
                         </Button>
                       </td>
                     </tr>

@@ -13,7 +13,7 @@ export default function MyCampaignsPage() {
   useEffect(() => {
     getMyCampaigns()
       .then(setCampaigns)
-      .catch(() => setError("Nie udało się pobrać kampanii."))
+      .catch(() => setError("Could not load campaigns."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -21,15 +21,15 @@ export default function MyCampaignsPage() {
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Moje kampanie</h1>
+          <h1 className="text-2xl font-semibold">My campaigns</h1>
         </div>
-        <Button onClick={() => navigate("/campaigns/new")}>Utwórz kampanię</Button>
+        <Button onClick={() => navigate("/campaigns/new")}>Create campaign</Button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {loading ? (
-        <p className="text-muted-foreground">Ładowanie kampanii...</p>
+        <p className="text-muted-foreground">Loading campaigns...</p>
       ) : campaigns.length === 0 ? (
-        <Card><CardContent className="p-8 text-center text-muted-foreground">Nie masz jeszcze kampanii.</CardContent></Card>
+        <Card><CardContent className="p-8 text-center text-muted-foreground">You don't have any campaigns yet.</CardContent></Card>
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -37,10 +37,10 @@ export default function MyCampaignsPage() {
               <table className="w-full min-w-[700px] text-left text-sm">
                 <thead className="border-b text-muted-foreground">
                   <tr>
-                    <th className="p-4">Kampania</th>
+                    <th className="p-4">Campaign</th>
                     <th className="p-4">Status</th>
-                    <th className="p-4">Strategia akceptacji</th>
-                    <th className="p-4">Zablokowany budżet</th>
+                    <th className="p-4">Acceptance strategy</th>
+                    <th className="p-4">Locked budget</th>
                     <th className="p-4" />
                   </tr>
                 </thead>
@@ -62,7 +62,7 @@ export default function MyCampaignsPage() {
                           size="sm"
                           onClick={() => navigate(`/campaigns/${campaign.id}`)}
                         >
-                          Szczegóły
+                          Details
                         </Button>
                       </td>
                     </tr>

@@ -47,7 +47,7 @@ export default function Profile() {
                                 className="w-full h-full object-cover"
                             />
                         ) : (
-                            <span className="text-gray-500 text-sm">Brak zdjęcia</span>
+                            <span className="text-gray-500 text-sm">No photo</span>
                         )}
                         <CardTitle className="text-lg font-semibold mt-5 mb-5">
                             {profile?.username || "Nieznany"}

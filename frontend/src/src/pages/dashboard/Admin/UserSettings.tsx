@@ -21,7 +21,7 @@ export default function ProfileSettings() {
     const getPasswordStrength = (pass: string) => {
         let score = 0
         if (!pass) return score
-        if (pass.length >= 8) score += 1
+        if (pass.length >= 12) score += 1
         if (/[a-z]/.test(pass)) score += 1
         if (/[A-Z]/.test(pass)) score += 1
         if (/[0-9]/.test(pass)) score += 1
@@ -43,7 +43,7 @@ export default function ProfileSettings() {
         const confirmPassword = formData.get("confirm-password") as string
 
         if (!username && !password) {
-        toast.info("Nie wprowadzono żadnych zmian.")
+        toast.info("No changes were made.")
         return
         }
 
@@ -52,22 +52,22 @@ export default function ProfileSettings() {
 
         if (username) {
         if (!/^[a-zA-Z0-9]+$/.test(username)) {
-            newErrors.username = "Nazwa użytkownika może zawierać tylko litery i cyfry."
+            newErrors.username = "Username can contain only letters and numbers."
             hasError = true
         }
         if (username.length < 3 || username.length > 40) {
-            newErrors.username = "Nazwa użytkownika musi mieć od 3 do 40 znaków."
+            newErrors.username = "Username must be between 3 and 40 characters."
             hasError = true
         }
         }
 
         if (password) {
         if (strengthScore < 5) {
-            newErrors.password = "Hasło nie spełnia wszystkich wymagań bezpieczeństwa."
+            newErrors.password = "The password does not meet all security requirements."
             hasError = true
         }
         if (password !== confirmPassword) {
-            newErrors.confirmPassword = "Hasła nie są identyczne."
+            newErrors.confirmPassword = "Passwords do not match."
             hasError = true
         }
         }
@@ -83,18 +83,18 @@ export default function ProfileSettings() {
         if (password) payload.password = password
 
         if (!id) {
-            toast.error("Nie znaleziono ID użytkownika.")
+            toast.error("User ID was not found.")
             return
         }
 
         toast.promise(updateUserAdmin(payload, id), {
-        loading: "Aktualizowanie profilu...",
+        loading: "Updating profile...",
         success: () => {
             formRef.current?.reset()
             setPassword("")
-            return "Profil zaktualizowany pomyślnie."
+            return "Profile updated successfully."
         },
-        error: () => "Nie udało się zaktualizować profilu.",
+        error: () => "Could not update the profile.",
         })
     }
 

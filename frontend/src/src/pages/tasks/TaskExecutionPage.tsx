@@ -24,11 +24,11 @@ export default function TaskExecutionPage() {
         return getAssignmentView(assignment.id);
       })
       .then(setView)
-      .catch((requestError: any) => setError(requestError.response?.data?.detail || "Nie udało się zarezerwować zadania."));
+      .catch((requestError: any) => setError(requestError.response?.data?.detail || "Could not reserve the task."));
   }, [taskId]);
 
   if (error) return <main className="p-8 text-center text-destructive">{error}</main>;
-  if (!view) return <main className="p-8 text-center text-muted-foreground">Ładowanie zadania...</main>;
+  if (!view) return <main className="p-8 text-center text-muted-foreground">Loading task...</main>;
 
   return (
     <TaskAssignmentSurface

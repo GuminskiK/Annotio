@@ -26,7 +26,7 @@ export default function WorkerCampaignPage() {
         setTasks(taskPage.items);
       })
       .catch(() => {
-        if (active) setError("Nie udało się pobrać informacji o kampanii.");
+        if (active) setError("Could not load campaign information.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -37,20 +37,20 @@ export default function WorkerCampaignPage() {
   }, [campaignId]);
 
   if (loading) {
-    return <main className="p-8 text-center text-muted-foreground">Ładowanie kampanii...</main>;
+    return <main className="p-8 text-center text-muted-foreground">Loading campaign...</main>;
   }
   if (error || !campaign) {
-    return <main className="p-8 text-center text-destructive">{error || "Nie znaleziono kampanii."}</main>;
+    return <main className="p-8 text-center text-destructive">{error || "Campaign not found."}</main>;
   }
 
   const stats = campaign.stats;
   const statItems = [
-    { label: "Taski", value: stats.total_tasks },
-    { label: "Wymagane wykonania", value: stats.total_required_assignments },
-    { label: "Zatwierdzone", value: stats.total_accepted_assignments },
-    { label: "Wysłane do oceny", value: stats.total_submitted_assignments },
-    { label: "Zarezerwowane", value: stats.total_reserved_assignments },
-    { label: "Postęp", value: `${stats.overall_progress_percentage.toFixed(1)}%` },
+    { label: "Tasks", value: stats.total_tasks },
+    { label: "Required submissions", value: stats.total_required_assignments },
+    { label: "Accepted", value: stats.total_accepted_assignments },
+    { label: "Submitted for review", value: stats.total_submitted_assignments },
+    { label: "Reserved", value: stats.total_reserved_assignments },
+    { label: "Progress", value: `${stats.overall_progress_percentage.toFixed(1)}%` },
   ];
 
   return (
@@ -64,16 +64,16 @@ export default function WorkerCampaignPage() {
           </div>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm sm:grid-cols-2 items-center">
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Twórca: {campaign.creator_username}</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Odsetek odrzuceń twórcy:
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Creator: {campaign.creator_username}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Creator rejection rate:
             {campaign.creator_rejection_rate === null
-                ? " Brak danych rankingowych"
+                ? " No ranking data"
                 : `${(campaign.creator_rejection_rate * 100).toFixed(1)}%`}</span>
         </CardContent>
       </Card>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Statystyki kampanii</h2>
+        <h2 className="text-lg font-semibold">Campaign statistics</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {statItems.map((item) => (
             <Card key={item.label}>
@@ -87,11 +87,11 @@ export default function WorkerCampaignPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Dostępne zadania</h2>
+        <h2 className="text-lg font-semibold">Available tasks</h2>
         {tasks.length === 0 ? (
           <Card>
             <CardContent className="p-6 text-sm text-muted-foreground">
-              Brak dostępnych zadań w tej kampanii.
+              No tasks are available in this campaign.
             </CardContent>
           </Card>
         ) : (
@@ -101,11 +101,11 @@ export default function WorkerCampaignPage() {
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="border-b text-muted-foreground">
                     <tr>
-                      <th className="p-4">Zadanie</th>
+                      <th className="p-4">Task</th>
                       <th className="p-4">Reward</th>
-                      <th className="p-4">Czas</th>
-                      <th className="p-4">Treść</th>
-                      <th className="p-4">Odpowiedź</th>
+                      <th className="p-4">Time</th>
+                      <th className="p-4">Content</th>
+                      <th className="p-4">Response</th>
                       <th className="p-4" />
                     </tr>
                   </thead>
@@ -114,7 +114,7 @@ export default function WorkerCampaignPage() {
                       <tr key={task.id} className="border-b last:border-0">
                         <td className="max-w-sm p-4">
                           <p className="line-clamp-2 font-medium">
-                            {String(task.data_json.instruction || "Task bez tytułu")}
+                            {String(task.data_json.instruction || "Untitled task")}
                           </p>
                         </td>
                         <td className="p-4">{task.reward}</td>
@@ -123,7 +123,7 @@ export default function WorkerCampaignPage() {
                         <td className="p-4">{task.task_answer_type}</td>
                         <td className="p-4">
                           <Button size="sm" onClick={() => navigate(`/tasks/${task.id}/execute`)}>
-                            Wykonaj
+                            Start task
                           </Button>
                         </td>
                       </tr>

@@ -43,7 +43,7 @@ export default function ManageUsers() {
   const getPasswordStrength = (pass: string) => {
     let score = 0
     if (!pass) return score
-    if (pass.length >= 8) score += 1
+    if (pass.length >= 12) score += 1
     if (/[a-z]/.test(pass)) score += 1
     if (/[A-Z]/.test(pass)) score += 1
     if (/[0-9]/.test(pass)) score += 1
@@ -71,7 +71,7 @@ export default function ManageUsers() {
       setUsers(response);
     } catch (error) {
       console.error(error);
-      toast.error("Nie udało się pobrać listy użytkowników.");
+      toast.error("Could not load the user list.");
     } finally {
       setIsLoading(false);
     }
@@ -83,9 +83,9 @@ export default function ManageUsers() {
       setUsers((current) =>
         current.map((item) => item.id === updated.id ? { ...item, is_blocked: updated.is_blocked } : item),
       );
-      toast.success(updated.is_blocked ? "Użytkownik został zablokowany." : "Użytkownik został odblokowany.");
+      toast.success(updated.is_blocked ? "The user has been blocked." : "The user has been unblocked.");
     } catch {
-      toast.error("Nie udało się zmienić statusu blokady użytkownika.");
+      toast.error("Could not update the user's block status.");
     }
   };
 
@@ -104,28 +104,28 @@ export default function ManageUsers() {
     const newErrors = { username: "", password: "", confirmPassword: "" }
 
     if (!username || !password) {
-      toast.info("Wypełnij wymagane pola.")
+      toast.info("Fill in the required fields.")
       return
     }
 
     if (username) {
       if (!/^[a-zA-Z0-9]+$/.test(username)) {
-        newErrors.username = "Nazwa użytkownika może zawierać tylko litery i cyfry."
+        newErrors.username = "Username can contain only letters and numbers."
         hasError = true
       }
       if (username.length < 3 || username.length > 40) {
-        newErrors.username = "Nazwa użytkownika musi mieć od 3 do 40 znaków."
+        newErrors.username = "Username must be between 3 and 40 characters."
         hasError = true
       }
     }
 
     if (password) {
       if (strengthScore < 5) {
-        newErrors.password = "Hasło jest zbyt słabe."
+        newErrors.password = "Password is too weak."
         hasError = true
       }
       if (password !== confirmPassword) {
-        newErrors.confirmPassword = "Hasła nie są identyczne."
+        newErrors.confirmPassword = "Passwords do not match."
         hasError = true
       }
     }
@@ -143,14 +143,14 @@ export default function ManageUsers() {
     }
 
     toast.promise(createUser(payload), {
-      loading: "Tworzenie użytkownika...",
+      loading: "Creating user...",
       success: () => {
         handleReset();
         setIsDialogOpen(false); // Zamknięcie modala
         fetchUsers(); // Odświeżenie listy w tle
-        return "Użytkownik został utworzony pomyślnie.";
+        return "User created successfully.";
       },
-      error: () => "Nie udało się utworzyć użytkownika.",
+      error: () => "Could not create the user.",
     })
   }
 
@@ -189,13 +189,13 @@ export default function ManageUsers() {
               {isLoading ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-4">
-                    Ładowanie użytkowników...
+                    Loading users...
                   </TableCell>
                 </TableRow>
               ) : users.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-4">
-                    Brak aktywnych użytkowników.
+                    No active users found.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -213,7 +213,7 @@ export default function ManageUsers() {
                     <TableCell className="font-medium">{user.id}</TableCell>
                     <TableCell className="font-medium">{user.username}</TableCell>
                     <TableCell className="font-medium">{user.is_superuser ? 'Admin' : 'User'}</TableCell>
-                    <TableCell className="font-medium">{user.is_blocked ? 'Zablokowany' : 'Aktywny'}</TableCell>
+                    <TableCell className="font-medium">{user.is_blocked ? 'Blocked' : 'Active'}</TableCell>
                     <TableCell className="font-medium">{user.is_totp_enabled ? 'Enabled' : 'Disabled'}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-2">
@@ -222,14 +222,14 @@ export default function ManageUsers() {
                         size="sm"
                         onClick={() => void handleBlockToggle(user)}
                       >
-                        {user.is_blocked ? "Odblokuj" : "Zablokuj"}
+                        {user.is_blocked ? "Unblock" : "Block"}
                       </Button>
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => navigate(`/user/settings/${user.id}`)}
                       >
-                        Szczegóły
+                        Details
                       </Button>
                       </div>
                     </TableCell>

@@ -2,11 +2,11 @@ import { useState } from "react";
 import { Label } from "@/components/ui/label";
 
 export const passwordRequirements = [
-  { label: "At least 12 characters long", test: (value: string) => value.length >= 8 },
+  { label: "At least 12 characters long", test: (value: string) => value.length >= 12 },
   { label: "Must contain at least one uppercase letter", test: (value: string) => /[A-Z]/.test(value) },
   { label: "Must contain at least one lowercase letter", test: (value: string) => /[a-z]/.test(value) },
-  { label: "Must conatin at least one special character", test: (value: string) => /\d/.test(value) },
-  { label: "Must contain at least one digit", test: (value: string) => /[^a-zA-Z0-9]/.test(value) },
+  { label: "Must contain at least one digit", test: (value: string) => /\d/.test(value) },
+  { label: "Must contain at least one special character", test: (value: string) => /[^a-zA-Z0-9]/.test(value) },
 ];
 
 interface PasswordRequirementsProps {
@@ -26,7 +26,7 @@ export function PasswordRequirements({ password, inputId }: PasswordRequirements
         <div className="relative">
           <button
             type="button"
-            aria-label="Pokaż wymagania hasła"
+            aria-label="Show password requirements"
             aria-expanded={isOpen}
             className="flex h-5 w-7 items-center justify-center rounded-full border text-xs font-semibold text-muted-foreground hover:border-primary hover:text-primary"
             onClick={() => setIsOpen((open) => !open)}

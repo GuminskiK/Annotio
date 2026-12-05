@@ -13,11 +13,11 @@ export default function TaskReviewPage() {
 
   useEffect(() => {
     if (!assignmentId) return;
-    getAssignmentView(assignmentId).then(setView).catch((requestError: any) => setError(requestError.response?.data?.detail || "Nie udało się pobrać odpowiedzi."));
+    getAssignmentView(assignmentId).then(setView).catch((requestError: any) => setError(requestError.response?.data?.detail || "Could not load the submission."));
   }, [assignmentId]);
 
   if (error) return <main className="p-8 text-center text-destructive">{error}</main>;
-  if (!view) return <main className="p-8 text-center text-muted-foreground">Ładowanie odpowiedzi...</main>;
+  if (!view) return <main className="p-8 text-center text-muted-foreground">Loading submission...</main>;
 
   const returnPath = user?.roles?.includes("auditor") ? "/auditor/reviews" : "/my-tasks";
   return <TaskAssignmentSurface view={view} review onSubmit={async () => undefined} onReview={async (action) => { if (assignmentId) await reviewAssignment(assignmentId, action); navigate(returnPath); }} />;

@@ -68,7 +68,7 @@ export default function TaskWizard() {
   useEffect(() => {
     getMyCampaigns()
       .then(setCampaigns)
-      .catch(() => setError("Nie udało się pobrać kampanii."));
+      .catch(() => setError("Could not load campaigns."));
   }, []);
 
   const update = (key: string, value: string) =>
@@ -90,11 +90,11 @@ export default function TaskWizard() {
     setError("");
     try {
       if (bulkMode && form.task_answer_type === "questionnaire") {
-        setError("Zestaw plików nie obsługuje jeszcze odpowiedzi ankietowych.");
+        setError("Bulk file uploads do not support questionnaire responses yet.");
         return;
       }
       if (bulkMode && files.length === 0) {
-        setError("Wybierz przynajmniej jeden plik do utworzenia serii zadań.");
+        setError("Select at least one file to create a task series.");
         return;
       }
 
@@ -123,7 +123,7 @@ export default function TaskWizard() {
         );
       } else {
         if (taskType === "questionnaire" && questions.some((question) => !question.prompt.trim())) {
-          setError("Uzupełnij treść każdego pytania w ankiecie.");
+          setError("Enter text for every questionnaire question.");
           return;
         }
         const task = await createTask({
@@ -158,7 +158,7 @@ export default function TaskWizard() {
       navigate("/tasks");
     } catch (requestError: any) {
       setError(
-        requestError.response?.data?.detail || "Nie udało się utworzyć zadania.",
+        requestError.response?.data?.detail || "Could not create the task.",
       );
     }
   };
@@ -167,23 +167,23 @@ export default function TaskWizard() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-3xl">
         <CardHeader>
-          <CardTitle>Kreator zadania</CardTitle>
+          <CardTitle>Task wizard</CardTitle>
           <CardDescription>
-            Twórz pojedyncze zadanie, ankietę z wieloma pytaniami albo serię zadań
-            z osobnym plikiem wejściowym dla każdego.
+            Create a single task, a multi-question questionnaire, or a task series
+            with a separate input file for each task.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-5" onSubmit={submit}>
             <div>
-              <Label className="mb-2">Kampania</Label>
+              <Label className="mb-2">Campaign</Label>
               <select
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                 value={form.campaign_id}
                 onChange={(event) => update("campaign_id", event.target.value)}
                 required
               >
-                <option value="">Wybierz kampanię</option>
+                <option value="">Select a campaign</option>
                 {campaigns.map((campaign) => (
                   <option key={campaign.id} value={campaign.id}>
                     {campaign.title}
@@ -194,7 +194,7 @@ export default function TaskWizard() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <Label className="mb-2">Typ treści wejściowej</Label>
+                <Label className="mb-2">Input content type</Label>
                 <select
                   className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={form.task_content_type}
@@ -204,14 +204,14 @@ export default function TaskWizard() {
                     setBulkMode(false);
                   }}
                 >
-                  <option value="text">Tekst</option>
-                  <option value="image">Obraz</option>
-                  <option value="video">Wideo</option>
-                  <option value="audio">Dźwięk</option>
+                  <option value="text">Text</option>
+                  <option value="image">Image</option>
+                  <option value="video">Video</option>
+                  <option value="audio">Audio</option>
                 </select>
               </div>
               <div>
-                <Label className="mb-2">Typ odpowiedzi</Label>
+                <Label className="mb-2">Response type</Label>
                 <select
                   className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                   value={form.task_answer_type}
@@ -219,13 +219,13 @@ export default function TaskWizard() {
                 >
                   {answerTypes.map((type) => (
                     <option key={type} value={type}>
-                      {type}
+                      {type.replace(/_/g, " ")}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <Label className="mb-2">Wynagrodzenie za wykonanie</Label>
+                <Label className="mb-2">Reward per submission</Label>
                 <Input
                   type="number"
                   min="0"
@@ -236,7 +236,7 @@ export default function TaskWizard() {
                 />
               </div>
               <div>
-                <Label className="mb-2">Czas na wykonanie (min)</Label>
+                <Label className="mb-2">Time limit (min)</Label>
                 <Input
                   type="number"
                   min="1"
@@ -246,7 +246,7 @@ export default function TaskWizard() {
                 />
               </div>
               <div>
-                <Label className="mb-2">Liczba wymaganych wykonań</Label>
+                <Label className="mb-2">Required submissions</Label>
                 <Input
                   type="number"
                   min="1"
@@ -256,7 +256,7 @@ export default function TaskWizard() {
                 />
               </div>
               <div>
-                <Label className="mb-2">Limit wykonań na jedną osobę</Label>
+                <Label className="mb-2">Submissions per person</Label>
                 <Input
                   type="number"
                   min="1"
@@ -275,13 +275,13 @@ export default function TaskWizard() {
                       setUnlimitedWorkerAssignments(event.target.checked)
                     }
                   />
-                  Bez limitu
+                  Unlimited
                 </label>
               </div>
             </div>
 
             <div>
-              <Label className="mb-2">Instrukcja / pytanie</Label>
+              <Label className="mb-2">Instructions / question</Label>
               <textarea
                 className="min-h-28 w-full rounded-md border bg-background px-3 py-2 text-sm"
                 value={form.instruction}
@@ -292,7 +292,7 @@ export default function TaskWizard() {
 
             {isChoiceAnswer && (
               <div>
-                <Label className="mb-2">Opcje odpowiedzi, jedna w wierszu</Label>
+                <Label className="mb-2">Response options, one per line</Label>
                 <textarea
                   className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
                   value={form.options}
@@ -305,15 +305,15 @@ export default function TaskWizard() {
             {form.task_answer_type === "questionnaire" && (
               <section className="space-y-4 rounded-lg border p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-medium">Bloki pytanie – odpowiedź</h2>
+                  <h2 className="font-medium">Question and response blocks</h2>
                   <Button type="button" variant="outline" onClick={() => setQuestions((items) => [...items, createQuestion()])}>
-                    Dodaj pytanie
+                    Add question
                   </Button>
                 </div>
                 {questions.map((question, index) => (
                   <div key={question.id} className="space-y-3 rounded-md bg-muted/40 p-3">
                     <div className="flex items-center justify-between">
-                      <Label>Pytanie {index + 1}</Label>
+                      <Label>Question {index + 1}</Label>
                       {questions.length > 1 && (
                         <Button
                           type="button"
@@ -321,13 +321,13 @@ export default function TaskWizard() {
                           size="sm"
                           onClick={() => setQuestions((items) => items.filter((item) => item.id !== question.id))}
                         >
-                          Usuń
+                          Remove
                         </Button>
                       )}
                     </div>
                     <Input
                       value={question.prompt}
-                      placeholder="Treść pytania"
+                      placeholder="Question text"
                       onChange={(event) => updateQuestion(question.id, "prompt", event.target.value)}
                       required
                     />
@@ -342,7 +342,7 @@ export default function TaskWizard() {
                       <textarea
                         className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
                         value={question.options}
-                        placeholder="Opcje odpowiedzi, jedna w wierszu"
+                        placeholder="Response options, one per line"
                         onChange={(event) => updateQuestion(question.id, "options", event.target.value)}
                         required
                       />
@@ -354,37 +354,37 @@ export default function TaskWizard() {
 
             {isMedia && (
               <section className="space-y-3 rounded-lg border p-4">
-                <Label>Pliki wejściowe</Label>
+                <Label>Input files</Label>
                 <Input
                   type="file"
                   accept={`${form.task_content_type}/*`}
                   multiple
                   onChange={(event) => setFiles(Array.from(event.target.files || []))}
                 />
-                <p className="text-xs text-muted-foreground">Wybrano: {files.length}</p>
+                <p className="text-xs text-muted-foreground">Selected: {files.length}</p>
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={bulkMode}
                     onChange={(event) => setBulkMode(event.target.checked)}
                   />
-                  Utwórz osobne zadanie dla każdego pliku
+                  Create a separate task for each file
                 </label>
               </section>
             )}
 
             {form.task_answer_type === "file" && (
               <p className="text-sm text-muted-foreground">
-                Wykonujący będzie mógł dodać do 10 plików odpowiedzi, każdy do 50 MB
-                (obrazy, audio, wideo lub PDF).
+                Workers can upload up to 10 response files, each up to 50 MB
+                (images, audio, video, or PDF).
               </p>
             )}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => navigate("/tasks")}>
-                Anuluj
+                Cancel
               </Button>
-              <Button type="submit">{bulkMode ? "Utwórz serię zadań" : "Utwórz zadanie"}</Button>
+              <Button type="submit">{bulkMode ? "Create task series" : "Create task"}</Button>
             </div>
           </form>
         </CardContent>

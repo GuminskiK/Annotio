@@ -22,9 +22,9 @@ export default function TaskDetailsPage() {
     if (!taskId) return;
     try {
       const results = await exportTaskResults(taskId);
-      downloadJson(`task-${taskId}-wyniki.json`, results);
+      downloadJson(`task-${taskId}-results.json`, results);
     } catch (requestError: any) {
-      toast.error(requestError.response?.data?.detail || "Nie udało się pobrać wyników taska.");
+      toast.error(requestError.response?.data?.detail || "Could not download task results.");
     }
   };
 
@@ -36,33 +36,33 @@ export default function TaskDetailsPage() {
         return getTaskStats(taskId).catch(() => null);
       })
       .then(setStats)
-      .catch(() => setError("Nie udało się pobrać taska."))
+      .catch(() => setError("Could not load the task."))
       .finally(() => setLoading(false));
   }, [taskId]);
 
-  if (loading) return <main className="p-8 text-center text-muted-foreground">Ładowanie taska...</main>;
-  if (error || !task) return <main className="p-8 text-center text-destructive">{error || "Nie znaleziono taska."}</main>;
+  if (loading) return <main className="p-8 text-center text-muted-foreground">Loading task...</main>;
+  if (error || !task) return <main className="p-8 text-center text-destructive">{error || "Task not found."}</main>;
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <Button variant="ghost" onClick={() => navigate("/my-tasks")}>← Moje taski</Button>
+      <Button variant="ghost" onClick={() => navigate("/my-tasks")}>← My tasks</Button>
       <Card>
-        <CardHeader><CardTitle className="text-2xl">{String(task.data_json.instruction || "Szczegóły taska")}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-2xl">{String(task.data_json.instruction || "Task details")}</CardTitle></CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <p><span className="text-muted-foreground">Nagroda:</span> {task.reward}</p>
-          <p><span className="text-muted-foreground">Czas:</span> {task.time_limit_minutes} min</p>
-          <p><span className="text-muted-foreground">Wymagane wykonania:</span> {task.required_assignments}</p>
-          <p><span className="text-muted-foreground">Limit na osobę:</span> {task.max_assignments_per_worker ?? "bez limitu"}</p>
-          <p><span className="text-muted-foreground">Typ treści:</span> {task.task_content_type}</p>
-          <p><span className="text-muted-foreground">Typ odpowiedzi:</span> {task.task_answer_type}</p>
-          <p><span className="text-muted-foreground">Kampania:</span>{" "}
+          <p><span className="text-muted-foreground">Reward:</span> {task.reward}</p>
+          <p><span className="text-muted-foreground">Time limit:</span> {task.time_limit_minutes} min</p>
+          <p><span className="text-muted-foreground">Required submissions:</span> {task.required_assignments}</p>
+          <p><span className="text-muted-foreground">Per-user limit:</span> {task.max_assignments_per_worker ?? "Unlimited"}</p>
+          <p><span className="text-muted-foreground">Content type:</span> {task.task_content_type}</p>
+          <p><span className="text-muted-foreground">Response type:</span> {task.task_answer_type}</p>
+          <p><span className="text-muted-foreground">Campaign:</span>{" "}
             <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
               {task.campaign_id}
             </button>
           </p>
           {Array.isArray(task.data_json.options) && (
             <div className="sm:col-span-2">
-              <p className="mb-1 text-muted-foreground">Opcje</p>
+              <p className="mb-1 text-muted-foreground">Options</p>
               <ul className="list-inside list-disc">
                 {task.data_json.options.map((option, index) => <li key={index}>{String(option)}</li>)}
               </ul>
@@ -70,7 +70,7 @@ export default function TaskDetailsPage() {
           )}
           {task.task_answer_type === "questionnaire" && (
             <div className="sm:col-span-2">
-              <p className="mb-1 text-muted-foreground">Pytania ankiety</p>
+              <p className="mb-1 text-muted-foreground">Questionnaire questions</p>
               <ol className="list-inside list-decimal">
                 {(task.data_json.questions || []).map((question) => (
                   <li key={question.id}>{question.prompt} ({question.answer_type})</li>
@@ -82,14 +82,14 @@ export default function TaskDetailsPage() {
       </Card>
       {stats && (
         <Card>
-          <CardHeader><CardTitle>Postęp realizacji</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Completion progress</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <p>Zaakceptowane: {stats.accepted_assignments} / {stats.required_assignments}</p>
-            <p>Oczekujące: {stats.submitted_assignments}</p>
-            <p>Zarezerwowane: {stats.reserved_assignments}</p>
-            <p>Odrzucone: {stats.rejected_assignments}</p>
-            <p>Wygasłe: {stats.expired_assignments}</p>
-            <p>Postęp: {stats.progress_percentage.toFixed(1)}%</p>
+            <p>Accepted: {stats.accepted_assignments} / {stats.required_assignments}</p>
+            <p>Pending review: {stats.submitted_assignments}</p>
+            <p>Reserved: {stats.reserved_assignments}</p>
+            <p>Rejected: {stats.rejected_assignments}</p>
+            <p>Expired: {stats.expired_assignments}</p>
+            <p>Progress: {stats.progress_percentage.toFixed(1)}%</p>
           </CardContent>
         </Card>
       )}
@@ -97,15 +97,15 @@ export default function TaskDetailsPage() {
         <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
-              <p className="font-medium">Wyniki taska</p>
+              <p className="font-medium">Task results</p>
               <p className="text-sm text-muted-foreground">
                 {taskCompleted
-                  ? "Wynik jest dostępny — wszystkie wymagane wykonania zaakceptowano."
-                  : "Wyniki będą dostępne po zaakceptowaniu wszystkich wymaganych wykonań."}
+                  ? "Results are available — all required submissions have been accepted."
+                  : "Results will be available after all required submissions have been accepted."}
               </p>
             </div>
             <Button onClick={() => void handleTaskExport()} disabled={!taskCompleted}>
-              Pobierz wyniki
+              Download results
             </Button>
           </CardContent>
         </Card>

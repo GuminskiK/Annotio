@@ -13,10 +13,10 @@ export default function ClockWidget() {
         <Card className="text-white border-none shadow-sm shrink-0">
             <CardContent className="p-3 flex flex-col items-center justify-center">
                 <div className="text-5xl font-bold tracking-wider">
-                    {time.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}
+                    {time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
                 </div>
                 <div className="text-xs font-medium mt-1 opacity-80">
-                    {time.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })}
+                    {time.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
                 </div>
             </CardContent>
         </Card>
