@@ -19,6 +19,7 @@ from src.app.modules.auth.services.session_service import (
     getSessionsByUserId,
 )
 from src.app.modules.auth.utils.auth_utils import get_password_hash
+from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.modules.auth.utils.users_utils import get_blind_index
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.monitoring.models.AccessLog import AccessLog
@@ -138,7 +139,7 @@ async def anonymize_due_accounts(
         user_tag = uuid4().hex
         anonymized_email = f"deleted_{user_tag}@anonymized.invalid"
         user.username = f"deleted_{user_tag}"
-        user.email = anonymized_email
+        user.email = encrypt_email(anonymized_email)
         user.email_blind_index = get_blind_index(anonymized_email)
         user.hashed_password = get_password_hash(secrets.token_urlsafe(64))
         user.roles = []
@@ -178,6 +179,7 @@ async def anonymize_due_accounts(
                 session.add(assignment)
 
         await session.commit()
+        user.email = anonymized_email
         anonymized_count += 1
 
     return anonymized_count

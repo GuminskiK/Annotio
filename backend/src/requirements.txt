@@ -9,8 +9,8 @@ redis
 pyotp
 qrcode
 argon2-cffi
-passlib[bcrypt]
 python-jose[cryptography]
+cryptography
 python-multipart
 pillow
 structlog

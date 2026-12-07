@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     SECRET_KEY: str = "your-secret-key"
+    EMAIL_ENCRYPTION_KEY: str = "OS8bAI3TaR37pBvUbCGRaZkc0ynFo29VcoMJBgOmF/Q="
+    EMAIL_BLIND_INDEX_KEY: str = "d29fcb7dd45e89f81e2f1b7f653534f3267bf2cb7d6e1acaaf1a7eb391137254"
     ALGORITHM: str = "HS256"
     ADMIN_USERNAME: str = "admin123"
     ADMIN_PASSWORD: str = "changeme"
@@ -106,6 +108,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_stripe_settings(self):
+        if self.EMAIL_ENCRYPTION_KEY:
+            try:
+                import base64
+
+                email_key = base64.b64decode(self.EMAIL_ENCRYPTION_KEY)
+            except Exception as exc:
+                raise ValueError("EMAIL_ENCRYPTION_KEY must be valid base64") from exc
+            if len(email_key) != 32:
+                raise ValueError("EMAIL_ENCRYPTION_KEY must decode to 32 bytes")
         if self.STRIPE_CONNECT_ENABLED:
             if not self.STRIPE_SECRET_KEY.get_secret_value().startswith("sk_test_"):
                 raise ValueError("Stripe Connect is currently restricted to test-mode API keys")

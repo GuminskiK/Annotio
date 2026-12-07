@@ -5,6 +5,7 @@ from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_session
 from src.app.deps.users import CurrentUser
 from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.utils.email_crypto import decrypt_email
 from src.app.modules.finance.services.payment_operation_service import (
     handle_stripe_checkout_event,
 )
@@ -55,7 +56,7 @@ async def start_connect_onboarding(session: db_session, user: CurrentUser):
     if not account_owner.stripe_account_id:
         account_owner.stripe_account_id = await create_connected_account(
             account_owner.id,
-            str(account_owner.email),
+            decrypt_email(str(account_owner.email)),
             account_owner.username,
         )
         session.add(account_owner)

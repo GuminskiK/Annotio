@@ -44,8 +44,10 @@ from src.app.modules.auth.services.session_service import (
     updateSession,
 )
 from src.app.modules.auth.utils.auth_utils import get_password_hash
+from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.modules.auth.utils.jwt import create_token, decode_token
 from src.app.modules.auth.utils.users_utils import (
+    get_plaintext_email,
     get_blind_index,
     get_user_by_email,
     get_user_by_id,
@@ -74,7 +76,10 @@ async def create_user(
     email_blind_index = get_blind_index(user_data["email"])
 
     db_user = User(
-        **user_data, hashed_password=hashed, email_blind_index=email_blind_index
+        **user_data,
+        email=encrypt_email(user_data["email"]),
+        hashed_password=hashed,
+        email_blind_index=email_blind_index,
     )
 
     db_user.wallet = Wallet(user_id=db_user.id)
@@ -92,7 +97,8 @@ async def create_user(
     token = create_token(db_user.id, db_user.username, TokenTypes.ACTIVATE, timedelta(days=settings.ACTIVATE_TOKEN_EXPIRE_DAYS))
 
 
-    background_tasks.add_task(send_activation_email, db_user.email, token)
+    background_tasks.add_task(send_activation_email, user.email, token)
+    db_user.email = user.email
 
     return db_user
 
@@ -105,11 +111,14 @@ async def fetch_user_by_id(
     if not user:
         logger.warning("user_fetch_failed_not_found", user_id=user_id)
         raise UserNotFoundException()
+    user.email = get_plaintext_email(user)
     return user
 
 async def fetch_all_users(session: AsyncSession) -> list[User]:
     result = await session.exec(select(User))
     users = list(result.all())
+    for user in users:
+        user.email = get_plaintext_email(user)
     return users
 
 async def update_user(
@@ -139,10 +148,14 @@ async def update_user(
             )
             raise EmailTakenException()
 
+        user.email = encrypt_email(user_update.email)
         user.email_blind_index = get_blind_index(user_update.email)
 
 
-    update_data = user_update.model_dump(exclude_unset=True, exclude={"plain_password"})
+    update_data = user_update.model_dump(
+        exclude_unset=True,
+        exclude={"plain_password", "email"},
+    )
     for key, value in update_data.items():
         setattr(user, key, value)
     
@@ -158,7 +171,7 @@ async def update_user(
         await _revoke_user_access(session, redis, user)
             
     logger.info("user_updated_succesfully", user_id=user.id)
-    
+    user.email = get_plaintext_email(user)
     return user
 
 async def upload_avatar(
@@ -270,7 +283,7 @@ async def update_user_access(
             session_id,
             {"roles": user.roles},
         )
-
+    user.email = get_plaintext_email(user)
     return user
     
 
@@ -309,7 +322,7 @@ async def remove_user(
     await _revoke_user_access(session, redis_client, user)
 
     logger.info("user_deletion_requested", user_id=str(user.id))
-
+    user.email = get_plaintext_email(user)
     return user
 
 async def change_account_status(session: db_session, activate_token:str):
@@ -344,6 +357,7 @@ async def change_account_status(session: db_session, activate_token:str):
     session.add(user)
     await session.commit()
     await session.refresh(user)
+    user.email = get_plaintext_email(user)
     
     logger.info("account_activated", user_id=str(user.id))
 
@@ -365,7 +379,11 @@ async def send_change_password_mail(session: db_session, email: str, background_
             minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
         ),
     )
-    background_tasks.add_task(send_password_reset_email, user.email, token)
+    background_tasks.add_task(
+        send_password_reset_email,
+        get_plaintext_email(user),
+        token,
+    )
 
     logger.info("password_change_mail_sent", user_id=str(user.id))
 
@@ -509,9 +527,11 @@ async def set_user_blocked(
         await session.refresh(user)
         await _sync_blocked_user_access(session, redis_client, user, blocked=False)
         logger.info("user_unblocked_successfully", user_id=str(user_id))
+        user.email = get_plaintext_email(user)
         return user
 
     user = await get_user_by_id(session, user_id)
     if not user:
         raise UserNotFoundException()
+    user.email = get_plaintext_email(user)
     return user

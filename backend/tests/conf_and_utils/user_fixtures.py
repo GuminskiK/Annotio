@@ -14,6 +14,7 @@ from src.app.modules.finance.models.Wallet import Wallet
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.auth.utils.users_utils import get_blind_index
+from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.deps.users import AdminUser, CurrentUser, auth_dependency
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
@@ -25,7 +26,7 @@ async def user(db_session: AsyncSession) -> User:
     fresh_user = User(
         id=uuid4(),
         username=TEST_USER_USERNAME,
-        email=TEST_USER_EMAIL,
+        email=encrypt_email(TEST_USER_EMAIL),
         is_activated=True,
         hashed_password=get_password_hash(TEST_USER_PASSWORD),
         email_blind_index=get_blind_index(TEST_USER_EMAIL),
@@ -34,6 +35,7 @@ async def user(db_session: AsyncSession) -> User:
     db_session.add(Wallet(user_id=fresh_user.id))
     await db_session.commit()
     await db_session.refresh(fresh_user)
+    fresh_user.email = TEST_USER_EMAIL
     return fresh_user
 
 @pytest_asyncio.fixture
@@ -41,7 +43,7 @@ async def requester_user(db_session: AsyncSession) -> User:
     requester_user = User(
         id=uuid4(),
         username=TEST_REQUESTER_USERNAME,
-        email=TEST_REQUESTER_EMAIL,
+        email=encrypt_email(TEST_REQUESTER_EMAIL),
         is_activated=True,
         hashed_password=get_password_hash(TEST_REQUESTER_PASSWORD),
         email_blind_index=get_blind_index(TEST_REQUESTER_EMAIL),
@@ -51,6 +53,7 @@ async def requester_user(db_session: AsyncSession) -> User:
     db_session.add(Wallet(user_id=requester_user.id))
     await db_session.commit()
     await db_session.refresh(requester_user)
+    requester_user.email = TEST_REQUESTER_EMAIL
     return requester_user
 
 # Zalogowani użytkownicy

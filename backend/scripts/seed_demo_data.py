@@ -23,6 +23,7 @@ from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.models.Users import Role, User, validate_password_strength
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.auth.utils.users_utils import get_blind_index
+from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import (
     AcceptanceStrategy,
@@ -107,7 +108,7 @@ async def _ensure_user(
         user = User(
             id=_demo_id(f"user/{username}"),
             username=username,
-            email=email,
+            email=encrypt_email(email),
             email_blind_index=email_blind_index,
             hashed_password=get_password_hash(password),
             roles=roles,

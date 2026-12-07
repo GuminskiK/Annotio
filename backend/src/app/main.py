@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
     from src.app.modules.auth.models.BackupCodes import BackupCode
     from src.app.modules.auth.models.Users import Role, User
     from src.app.modules.auth.utils.auth_utils import get_password_hash
+    from src.app.modules.auth.utils.email_crypto import encrypt_email
     from src.app.modules.auth.utils.users_utils import get_blind_index
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
     from src.app.modules.tasks.models.ResourceFile import ResourceFile
@@ -83,7 +84,7 @@ async def lifespan(app: FastAPI):
 
             admin_user = User(
                 username=settings.ADMIN_USERNAME,
-                email=admin_email,
+                email=encrypt_email(admin_email),
 
                 is_superuser=True,
                 is_activated=True,
