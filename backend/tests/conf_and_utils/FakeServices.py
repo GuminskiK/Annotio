@@ -26,6 +26,10 @@ class FakeAsyncRedis:
     async def get(self, name: str) -> Any:
         return self.data.get(name)
 
+    async def getdel(self, name: str) -> Any:
+        self.expires.pop(name, None)
+        return self.data.pop(name, None)
+
     async def delete(self, *names: str) -> int:
         deleted = 0
         for name in names:

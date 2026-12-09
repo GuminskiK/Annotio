@@ -363,7 +363,12 @@ async def change_account_status(session: db_session, activate_token:str):
 
     return user
 
-async def send_change_password_mail(session: db_session, email: str, background_tasks: BackgroundTasks):
+async def send_change_password_mail(
+    session: db_session,
+    redis_client: redis.Redis,
+    email: str,
+    background_tasks: BackgroundTasks,
+):
 
     user = await get_user_by_email(session, email)
     
@@ -378,6 +383,17 @@ async def send_change_password_mail(session: db_session, email: str, background_
         timedelta(
             minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
         ),
+    )
+    token_payload = decode_token(token)
+    reset_token_ttl = int(token_payload["exp"]) - int(
+        datetime.now(timezone.utc).timestamp()
+    )
+    if reset_token_ttl <= 0:
+        raise InvalidTokenException()
+    await redis_client.set(
+        f"password_reset:{token_payload['jti']}",
+        str(user.id),
+        ex=reset_token_ttl,
     )
     background_tasks.add_task(
         send_password_reset_email,
@@ -421,6 +437,12 @@ async def change_password(
         logger.warning("user_not_found")
         raise UserNotFoundException()
     if user.is_blocked or user.deletion_requested_at is not None:
+        raise InvalidTokenException()
+
+    active_user_id = await redis_client.getdel(f"password_reset:{jti}")
+    if isinstance(active_user_id, bytes):
+        active_user_id = active_user_id.decode("utf-8")
+    if active_user_id != str(user.id):
         raise InvalidTokenException()
 
     hashed = get_password_hash(plain_password)

@@ -55,10 +55,11 @@ async def get_current_user( current_user: CurrentUser):
 @router.post("/forgot_password")
 async def forgot_password(
     session: db_session,
+    redis: redis_client,
     background_tasks: BackgroundTasks,
     email: str = Body(..., embed=True),
 ):
-    await send_change_password_mail(session, email, background_tasks)
+    await send_change_password_mail(session, redis, email, background_tasks)
     return {"message": "If an account with that email exists, a password reset link has been sent."}
 
 
