@@ -16,8 +16,11 @@ from src.app.core.exceptions import (
     UserNotFoundException,
 )
 from src.app.core.logger import get_logger
-from src.app.modules.auth.services.session_service import createSession
-from src.app.modules.auth.services.session_service import deleteSession
+from src.app.modules.auth.services.session_service import (
+    createSession,
+    deleteSession,
+    getSessionDataFromCookie,
+)
 from src.app.modules.auth.utils.auth_utils import verify_password
 from src.app.modules.auth.utils.users_utils import get_user_by_id, get_user_by_username
 
@@ -149,11 +152,19 @@ async def login_mfa(
 
     
 async def logout(request: Request, response: Response, redis: redis.Redis):
-    session_id = request.cookies.get(settings.SESSION_COOKIE_NAME)
-    if session_id:
-        await deleteSession(redis, session_id)
+    session_cookie = request.cookies.get(settings.SESSION_COOKIE_NAME)
+    session_data = (
+        await getSessionDataFromCookie(redis, session_cookie)
+        if session_cookie
+        else None
+    )
+    if session_data:
+        await deleteSession(redis, session_data.session_id)
     response.delete_cookie(settings.SESSION_COOKIE_NAME)
 
-    logger.info("user_logged_out", session_id=str(session_id))
+    logger.info(
+        "user_logged_out",
+        session_id=session_data.session_id if session_data else None,
+    )
 
     return {"message": "Logged out successfully!"}

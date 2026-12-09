@@ -21,3 +21,7 @@ class SessionData(BaseModel):
     # is_banned: bool = False
 
     avatar_url: str | None = None
+
+
+class StoredSession(SessionData):
+    verifier_hash: str

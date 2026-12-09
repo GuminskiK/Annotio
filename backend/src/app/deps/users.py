@@ -1,5 +1,4 @@
 import hashlib
-import json
 from typing import Annotated
 from uuid import UUID
 
@@ -12,9 +11,11 @@ from src.app.core.exceptions import AdminNeededException, NoSessionAndNoAPIKey
 from src.app.deps.dbs import db_deps, db_session, redis_pure
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
-from src.app.modules.auth.models.SessionData import SessionData
 from src.app.modules.auth.models.Users import User
-from src.app.modules.auth.services.session_service import deleteSession
+from src.app.modules.auth.services.session_service import (
+    deleteSession,
+    getSessionDataFromCookie,
+)
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -35,15 +36,17 @@ class AuthDependency:
         api_key: str | None = Depends(api_key_header),
     ) -> CurrentUserContext:
     
-        session_id = request.cookies.get(self.session_cookie_name)
-        if session_id:
+        session_cookie = request.cookies.get(self.session_cookie_name)
+        if session_cookie:
+            session_data = await getSessionDataFromCookie(self.redis, session_cookie)
+            if not session_data:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Sesja wygasła lub nie istnieje",
+                )
+
+            session_id = session_data.session_id
             redis_key = f"session:{session_id}"
-            session_raw = await self.redis.get(redis_key)
-            
-            if not session_raw:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesja wygasła lub nie istnieje")
-            
-            session_data = SessionData(**json.loads(session_raw))
             if session_data.is_blocked:
                 await deleteSession(self.redis, session_id)
                 raise HTTPException(
@@ -68,7 +71,7 @@ class AuthDependency:
             
             response.set_cookie(
                 key=self.session_cookie_name,
-                value=session_id,
+                value=session_cookie,
                 max_age=session_ttl,
                 httponly=settings.SESSION_HTTP_ONLY,
                 secure=settings.SESSION_SECURE,

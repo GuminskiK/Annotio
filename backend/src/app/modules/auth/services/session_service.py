@@ -1,15 +1,63 @@
+import hashlib
+import hmac
 import json
+import re
+import secrets
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import redis.asyncio as redis
 from fastapi import Request, Response
+from pydantic import ValidationError
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
-from src.app.modules.auth.models.SessionData import SessionData
+from src.app.modules.auth.models.SessionData import SessionData, StoredSession
 from src.app.modules.auth.models.Users import User
 
 logger = get_logger(__name__)
+
+SESSION_ID_BYTES = 16
+SESSION_VERIFIER_BYTES = 32
+SESSION_ID_LENGTH = (SESSION_ID_BYTES * 8 + 5) // 6
+SESSION_VERIFIER_LENGTH = (SESSION_VERIFIER_BYTES * 8 + 5) // 6
+SESSION_COOKIE_PATTERN = re.compile(
+    rf"[A-Za-z0-9_-]{{{SESSION_ID_LENGTH}}}\.[A-Za-z0-9_-]{{{SESSION_VERIFIER_LENGTH}}}"
+)
+
+
+def _hash_verifier(verifier: str) -> str:
+    return hashlib.sha256(verifier.encode("ascii")).hexdigest()
+
+
+def _parse_session_cookie(cookie_value: str) -> tuple[str, str] | None:
+    if not SESSION_COOKIE_PATTERN.fullmatch(cookie_value):
+        return None
+    session_id, verifier = cookie_value.split(".", 1)
+    return session_id, verifier
+
+
+async def getSessionDataFromCookie(
+    redis: redis.Redis,
+    cookie_value: str,
+) -> SessionData | None:
+    parsed_cookie = _parse_session_cookie(cookie_value)
+    if parsed_cookie is None:
+        return None
+
+    session_id, verifier = parsed_cookie
+    session_raw = await redis.get(f"session:{session_id}")
+    if not session_raw:
+        return None
+
+    stored_session = StoredSession(**json.loads(session_raw))
+    if not hmac.compare_digest(
+        stored_session.verifier_hash,
+        _hash_verifier(verifier),
+    ):
+        return None
+
+    return SessionData(**stored_session.model_dump(exclude={"verifier_hash"}))
+
 
 async def createSession(
     request: Request,
@@ -19,7 +67,9 @@ async def createSession(
     remember_me: bool = False,
 ) -> None:
 
-    generated_session_id = str(uuid4())
+    generated_session_id = secrets.token_urlsafe(SESSION_ID_BYTES)
+    verifier = secrets.token_urlsafe(SESSION_VERIFIER_BYTES)
+    cookie_value = f"{generated_session_id}.{verifier}"
 
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
@@ -28,7 +78,7 @@ async def createSession(
         ip = request.client.host if request.client else None
     device = request.headers.get("user-agent", "unknown")
 
-    user_session = SessionData(
+    user_session = StoredSession(
         session_id=generated_session_id,
         created_at=datetime.now(timezone.utc).isoformat(),
         device=device,
@@ -42,7 +92,8 @@ async def createSession(
         is_blocked=user.is_blocked,
         remember_me=remember_me,
 
-        avatar_url="/api/users/me/avatar" if user.avatar_url else None
+        avatar_url="/api/users/me/avatar" if user.avatar_url else None,
+        verifier_hash=_hash_verifier(verifier),
     )
 
     redis_key = f"session:{generated_session_id}"
@@ -57,7 +108,7 @@ async def createSession(
 
     response.set_cookie(
         key=settings.SESSION_COOKIE_NAME,
-        value=generated_session_id,
+        value=cookie_value,
         max_age=session_ttl,
         httponly=settings.SESSION_HTTP_ONLY,
         secure=settings.SESSION_SECURE,
@@ -79,12 +130,19 @@ async def getSessionsByUserId(
     
     active_sessions = []
     
-    for session_id in session_ids:
-        exists = await redis.exists(f"session:{session_id}")
-        if exists:
-            active_sessions.append(session_id)
-        else:
+    for session_id in list(session_ids):
+        session_raw = await redis.get(f"session:{session_id}")
+        if not session_raw:
             await redis.srem(f"user_session:{user_id}", session_id)
+            continue
+
+        try:
+            StoredSession.model_validate_json(session_raw)
+        except ValidationError:
+            await deleteSession(redis, session_id)
+            continue
+
+        active_sessions.append(session_id)
             
     return active_sessions
 
@@ -111,7 +169,7 @@ async def updateSession(
     session_data_raw = await redis.get(f"session:{session_id}")
     
     if session_data_raw:
-        session_data = SessionData(**json.loads(session_data_raw))
+        session_data = StoredSession(**json.loads(session_data_raw))
         for key, value in updated_data.items():
             setattr(session_data, key, value)
         session_ttl = settings.SESSION_REMEMBER_TTL if session_data.remember_me else settings.SESSION_TTL
