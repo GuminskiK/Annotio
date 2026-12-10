@@ -15,6 +15,8 @@ class FakeAsyncRedis:
         self.expires: dict[str, int] = {}
 
     async def set(self, name: str, value: Any, ex: int | None = None, **_: Any) -> bool:
+        if _.get("nx") and name in self.data:
+            return False
         self.data[name] = value
         if ex is not None:
             self.expires[name] = ex

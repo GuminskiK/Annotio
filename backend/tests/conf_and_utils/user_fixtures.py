@@ -70,6 +70,9 @@ def authenticated_client(client_factory, user: User) -> TestClient:
     )
     assert response.status_code == 200, response.text
     assert client.cookies.get("session_id") is not None
+    csrf_response = client.get("/auth/csrf")
+    assert csrf_response.status_code == 200, csrf_response.text
+    client.headers.update({"X-CSRF-Token": csrf_response.json()["csrf_token"]})
     return client
 
 @pytest.fixture
@@ -84,6 +87,9 @@ def requester_client(client_factory, requester_user: User) -> TestClient:
     )
     assert response.status_code == 200, response.text
     assert client.cookies.get("session_id") is not None
+    csrf_response = client.get("/auth/csrf")
+    assert csrf_response.status_code == 200, csrf_response.text
+    client.headers.update({"X-CSRF-Token": csrf_response.json()["csrf_token"]})
 
     response = client.patch(
         f"/users/{requester_user.id}/roles",

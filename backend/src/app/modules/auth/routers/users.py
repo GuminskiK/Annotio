@@ -1,10 +1,11 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Body, File, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, File, Request, Response, UploadFile
 from fastapi.responses import Response as FileResponse
 
 from src.app.core.exceptions import ForbiddenException
+from src.app.core.rate_limiting import limiter
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session, redis_client
 from src.app.deps.users import AdminUser, CurrentUser
@@ -36,8 +37,12 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.post("", response_model=UserRead, status_code=201)
+@limiter.limit("5/minute")
 async def post_user(
-    session: db_session, user: UserCreate, background_tasks: BackgroundTasks
+    request: Request,
+    session: db_session,
+    user: UserCreate,
+    background_tasks: BackgroundTasks,
 ):
 
     return await create_user(session, user, background_tasks)
@@ -53,7 +58,9 @@ async def get_current_user( current_user: CurrentUser):
 
 
 @router.post("/forgot_password")
+@limiter.limit("3/minute")
 async def forgot_password(
+    request: Request,
     session: db_session,
     redis: redis_client,
     background_tasks: BackgroundTasks,
@@ -64,7 +71,9 @@ async def forgot_password(
 
 
 @router.patch("/change_password/{password_change_token}")
+@limiter.limit("5/minute")
 async def patch_password(
+    request: Request,
     session: db_session,
     redis: redis_client,
     password_change_token: str,

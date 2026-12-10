@@ -47,7 +47,9 @@ export default function Login() {
         if (response?.message === 'Logged in successfully!') {
           navigate('/home');
         } else if (response?.status === "mfa_required") {
-          response.mfa_token && setCredentials(prev => ({ ...prev, mfaToken: response.mfa_token }));
+          if (response.mfa_token) {
+            setCredentials(prev => ({ ...prev, mfaToken: response.mfa_token }));
+          }
           setStep(2);
         }
 

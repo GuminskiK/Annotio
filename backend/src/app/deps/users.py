@@ -68,6 +68,7 @@ class AuthDependency:
                 else self.SESSION_TTL
             )
             await self.redis.expire(redis_key, session_ttl)
+            await self.redis.expire(f"session_csrf:{session_id}", session_ttl)
             
             response.set_cookie(
                 key=self.session_cookie_name,

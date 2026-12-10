@@ -156,9 +156,74 @@ async def test_logout(client, user, fake_redis):
     assert session_cookie is not None
     session_id, _ = session_cookie.split(".", 1)
 
-    logout_response = client.post("/auth/logout")
+    csrf_response = client.get("/auth/csrf")
+    assert csrf_response.status_code == 200
+    assert csrf_response.headers["cache-control"] == "no-store"
+    logout_response = client.post(
+        "/auth/logout",
+        headers={"X-CSRF-Token": csrf_response.json()["csrf_token"]},
+    )
     assert logout_response.status_code == 200
     assert logout_response.json()["message"] == "Logged out successfully!"
 
     session_key = f"session:{session_id}"
     assert session_key not in fake_redis.data
+    assert f"session_csrf:{session_id}" not in fake_redis.data
+
+
+@pytest.mark.asyncio
+async def test_authenticated_mutations_require_valid_csrf_token(client, user):
+    login_response = client.post(
+        "/auth/login",
+        data={"username": TEST_USER_USERNAME, "password": TEST_USER_PASSWORD},
+    )
+    assert login_response.status_code == 200
+
+    missing_token_response = client.post("/auth/logout")
+    assert missing_token_response.status_code == 403
+
+    csrf_response = client.get("/auth/csrf")
+    assert csrf_response.status_code == 200
+    csrf_token = csrf_response.json()["csrf_token"]
+
+    invalid_token_response = client.post(
+        "/auth/logout",
+        headers={"X-CSRF-Token": "invalid-token"},
+    )
+    assert invalid_token_response.status_code == 403
+
+    valid_token_response = client.post(
+        "/auth/logout",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert valid_token_response.status_code == 200
+
+
+def test_login_rejects_cross_site_origin(client):
+    response = client.post(
+        "/auth/login",
+        data={},
+        headers={
+            "Origin": "https://attacker.example",
+            "Sec-Fetch-Site": "cross-site",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_csrf_header_is_allowed_by_cors(client):
+    response = client.options(
+        "/auth/logout",
+        headers={
+            "Origin": "http://localhost",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-csrf-token",
+        },
+    )
+
+    assert response.status_code == 200
+    assert (
+        "x-csrf-token"
+        in response.headers["access-control-allow-headers"].lower()
+    )

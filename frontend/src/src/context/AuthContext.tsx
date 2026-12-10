@@ -28,7 +28,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const currentUser: User = { ...response.data, id: response.data.user_id };
       setUser(currentUser);
       return currentUser;
-    } catch (error) {
+    } catch {
       setUser(null);
       return null;
     }

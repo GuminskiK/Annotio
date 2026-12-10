@@ -18,6 +18,7 @@ logger = get_logger(__name__)
 
 SESSION_ID_BYTES = 16
 SESSION_VERIFIER_BYTES = 32
+CSRF_TOKEN_BYTES = 32
 SESSION_ID_LENGTH = (SESSION_ID_BYTES * 8 + 5) // 6
 SESSION_VERIFIER_LENGTH = (SESSION_VERIFIER_BYTES * 8 + 5) // 6
 SESSION_COOKIE_PATTERN = re.compile(
@@ -27,6 +28,10 @@ SESSION_COOKIE_PATTERN = re.compile(
 
 def _hash_verifier(verifier: str) -> str:
     return hashlib.sha256(verifier.encode("ascii")).hexdigest()
+
+
+def _redis_text(value: str | bytes) -> str:
+    return value.decode("utf-8") if isinstance(value, bytes) else value
 
 
 def _parse_session_cookie(cookie_value: str) -> tuple[str, str] | None:
@@ -57,6 +62,61 @@ async def getSessionDataFromCookie(
         return None
 
     return SessionData(**stored_session.model_dump(exclude={"verifier_hash"}))
+
+
+async def getCsrfToken(
+    redis: redis.Redis,
+    cookie_value: str | None,
+) -> str | None:
+    if not cookie_value:
+        return None
+
+    session_data = await getSessionDataFromCookie(redis, cookie_value)
+    if session_data is None:
+        return None
+
+    csrf_key = f"session_csrf:{session_data.session_id}"
+    existing_token = await redis.get(csrf_key)
+    if existing_token:
+        return _redis_text(existing_token)
+
+    session_key = f"session:{session_data.session_id}"
+    session_ttl = await redis.ttl(session_key)
+    if session_ttl == -2 or session_ttl == 0:
+        return None
+
+    csrf_token = secrets.token_urlsafe(CSRF_TOKEN_BYTES)
+    created = await redis.set(
+        name=csrf_key,
+        value=csrf_token,
+        ex=session_ttl if session_ttl > 0 else None,
+        nx=True,
+    )
+    if created:
+        return csrf_token
+
+    existing_token = await redis.get(csrf_key)
+    return _redis_text(existing_token) if existing_token else None
+
+
+async def verifyCsrfToken(
+    redis: redis.Redis,
+    session_id: str,
+    csrf_token: str | None,
+) -> bool:
+    if not csrf_token:
+        return False
+
+    expected_token = await redis.get(f"session_csrf:{session_id}")
+    if not expected_token:
+        return False
+
+    try:
+        expected_bytes = _redis_text(expected_token).encode("ascii")
+        csrf_bytes = csrf_token.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(expected_bytes, csrf_bytes)
 
 
 async def createSession(
@@ -104,6 +164,11 @@ async def createSession(
         name=redis_key,
         value=user_session.model_dump_json(),
         ex=session_ttl
+    )
+    await redis.set(
+        name=f"session_csrf:{generated_session_id}",
+        value=secrets.token_urlsafe(CSRF_TOKEN_BYTES),
+        ex=session_ttl,
     )
 
     response.set_cookie(
@@ -184,5 +249,5 @@ async def deleteSession(
     if session_raw:
         session_data = SessionData(**json.loads(session_raw))
         await redis.srem(f"user_session:{session_data.user_id}", session_id)
-    await redis.delete(f"session:{session_id}")
+    await redis.delete(f"session:{session_id}", f"session_csrf:{session_id}")
 

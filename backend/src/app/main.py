@@ -15,6 +15,10 @@ from src.app.core.rate_limiting import custom_rate_limit_handler, limiter
 from src.app.deps.dbs import db_deps, db_session, redis_client
 from src.app.modules.audit.routers import ranking
 from src.app.modules.auth.routers import apikeys, auth, sessions, two_fa, users
+from src.app.modules.auth.services.session_service import (
+    getSessionDataFromCookie,
+    verifyCsrfToken,
+)
 from src.app.modules.campaigns.routers import campaigns
 from src.app.modules.finance.routers import (
     payment_operations,
@@ -133,7 +137,7 @@ app = FastAPI(
 async def apply_security_headers_and_check_origin(request: Request, call_next):
     unsafe_methods = {"POST", "PUT", "PATCH", "DELETE"}
     session_cookie = request.cookies.get(settings.SESSION_COOKIE_NAME)
-    if request.method in unsafe_methods and session_cookie:
+    if request.method in unsafe_methods:
         origin = request.headers.get("origin")
         referer = request.headers.get("referer")
         if origin is None and referer:
@@ -153,6 +157,19 @@ async def apply_security_headers_and_check_origin(request: Request, call_next):
                 status_code=403,
                 content={"detail": "Untrusted request origin"},
             )
+
+        if session_cookie:
+            redis = db_deps.get_redis()
+            session_data = await getSessionDataFromCookie(redis, session_cookie)
+            if session_data and not await verifyCsrfToken(
+                redis,
+                session_data.session_id,
+                request.headers.get("x-csrf-token"),
+            ):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF token missing or invalid"},
+                )
 
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -201,6 +218,7 @@ app.add_middleware(
         "Idempotency-Key",
         "Origin",
         "X-API-Key",
+        "X-CSRF-Token",
         "X-Request-ID",
         "X-Requested-With",
     ],

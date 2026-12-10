@@ -1,11 +1,33 @@
 from fastapi import APIRouter, Body, Form, Request, Response
+from src.app.core.config import settings
 from src.app.core.exceptions import InvalidCredentialsException
+from src.app.core.rate_limiting import limiter
 from src.app.deps.dbs import db_session, redis_client
 from src.app.modules.auth.services.auth_service import login, login_mfa, logout
+from src.app.modules.auth.services.session_service import getCsrfToken
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+
+@router.get("/csrf")
+async def csrf_token(
+    request: Request,
+    response: Response,
+    redis: redis_client,
+):
+    response.headers["Cache-Control"] = "no-store"
+    token = await getCsrfToken(
+        redis,
+        request.cookies.get(settings.SESSION_COOKIE_NAME),
+    )
+    if token is None:
+        response.status_code = 204
+        return response
+    return {"csrf_token": token}
+
+
 @router.post("/login")
+@limiter.limit("5/minute")
 async def login_route(    
     request: Request,
     response: Response,
@@ -29,6 +51,7 @@ async def login_route(
     return login_response
 
 @router.post("/login/mfa")
+@limiter.limit("5/minute")
 async def login_mfa_route(
     request: Request,
     response: Response,
