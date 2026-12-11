@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser
+from src.app.deps.users import CurrentUser, RequesterIntegrationUser
 from src.app.modules.campaigns.models.CampaignAuditor import (
     CampaignAuditorInvite,
     CampaignAuditorRead,
@@ -68,7 +68,7 @@ async def delete_campaign_auditor(
     await remove_campaign_auditor(session, campaign_id, user.user_id, auditor_id)
 
 @router.post("", response_model=CampaignRead, status_code=201)
-async def post_campaign(session: db_session, user: CurrentUser, campaign: CampaignCreate):
+async def post_campaign(session: db_session, user: RequesterIntegrationUser, campaign: CampaignCreate):
     return await create_campaign(session, campaign, user.user_id)
 
 @router.get("/users/{user_id}", response_model=list[CampaignRead])

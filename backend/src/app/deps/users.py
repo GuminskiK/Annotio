@@ -1,4 +1,5 @@
 import hashlib
+import json
 from typing import Annotated
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from src.app.core.exceptions import AdminNeededException, NoSessionAndNoAPIKey
 from src.app.deps.dbs import db_deps, db_session, redis_pure
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
-from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.auth.services.session_service import (
     deleteSession,
     getSessionDataFromCookie,
@@ -29,13 +30,34 @@ class AuthDependency:
         self.redis = redis
 
     async def get_current_session(
-        self, 
-        request: Request, 
+        self,
+        request: Request,
+        response: Response,
+        db: db_session,
+    ) -> CurrentUserContext:
+        if not request.cookies.get(self.session_cookie_name) and request.headers.get("X-API-Key"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="API keys cannot access this endpoint",
+            )
+        return await self._authenticate(request, response, db, None)
+
+    async def get_requester_integration_user(
+        self,
+        request: Request,
         response: Response,
         db: db_session,
         api_key: str | None = Depends(api_key_header),
     ) -> CurrentUserContext:
-    
+        return await self._authenticate(request, response, db, api_key)
+
+    async def _authenticate(
+        self,
+        request: Request,
+        response: Response,
+        db: db_session,
+        api_key: str | None,
+    ) -> CurrentUserContext:
         session_cookie = request.cookies.get(self.session_cookie_name)
         if session_cookie:
             session_data = await getSessionDataFromCookie(self.redis, session_cookie)
@@ -127,6 +149,12 @@ class AuthDependency:
                         detail="API key is revoked or the account is inactive",
                     )
 
+                if user.is_superuser or Role.CLIENT not in user.roles:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="API keys are restricted to requester accounts",
+                    )
+
                 return CurrentUserContext(
                     session_id=key_data.get("session_id", f"api-key:{hashed_key}"),
 
@@ -137,6 +165,7 @@ class AuthDependency:
                     is_totp_enabled=user.is_totp_enabled,
 
                     avatar_url="/api/users/me/avatar" if user.avatar_url else None,
+                    auth_method="api_key",
                 )
 
         raise NoSessionAndNoAPIKey()
@@ -160,4 +189,8 @@ auth_dependency = AuthDependency(
 )
 
 CurrentUser = Annotated[CurrentUserContext, Depends(auth_dependency.get_current_session)]
+RequesterIntegrationUser = Annotated[
+    CurrentUserContext,
+    Depends(auth_dependency.get_requester_integration_user),
+]
 AdminUser = Annotated[CurrentUserContext, Depends(auth_dependency.get_current_admin_session())]

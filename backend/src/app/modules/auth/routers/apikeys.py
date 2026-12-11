@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Response
 from src.app.deps.dbs import db_session, redis_client
 from src.app.deps.users import AdminUser, CurrentUser
 from src.app.modules.auth.services.apikeys_service import (
@@ -13,8 +13,8 @@ from src.app.modules.auth.services.apikeys_service import (
 router = APIRouter(prefix="/apikeys", tags=["apikeys"])
 
 @router.post("", status_code=201)
-async def post_apikey(user: CurrentUser, session: db_session, redis: redis_client, name: str = Body(..., embed=True)):
-
+async def post_apikey(response: Response, user: CurrentUser, session: db_session, redis: redis_client, name: str = Body(..., embed=True)):
+    response.headers["Cache-Control"] = "no-store"
     return await generate_api_key_for_user(session, user.user_id, name, redis)
 
 

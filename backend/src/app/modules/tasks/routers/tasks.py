@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser
+from src.app.deps.users import CurrentUser, RequesterIntegrationUser
 from src.app.modules.tasks.models.Tasks import (
     TaskAnswerType,
     TaskBulkCreate,
@@ -27,14 +27,14 @@ from src.app.modules.tasks.services.task_crud import (
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 @router.post("", response_model=TaskRead, status_code=201)
-async def post_task(session: db_session, user: CurrentUser, task: TaskCreate):
+async def post_task(session: db_session, user: RequesterIntegrationUser, task: TaskCreate):
     return await create_task(session, task, user.user_id)
 
 
 @router.post("/bulk", response_model=list[TaskRead], status_code=201)
 async def post_bulk_tasks(
     session: db_session,
-    user: CurrentUser,
+    user: RequesterIntegrationUser,
     request: TaskBulkCreate,
 ):
     return await create_bulk_tasks(session, request, user.user_id)
@@ -93,7 +93,7 @@ async def get_task(session: db_session, task_id: UUID, user: CurrentUser):
     return await fetch_task_by_id(session, task_id, user.user_id)
 
 @router.patch("/{task_id}", response_model=TaskRead)
-async def patch_task(session: db_session, user: CurrentUser, task_id: UUID, update: TaskUpdate):
+async def patch_task(session: db_session, user: RequesterIntegrationUser, task_id: UUID, update: TaskUpdate):
     return await update_task(session, update, task_id, user.user_id)
 
 @router.delete("/{task_id}", status_code=204)

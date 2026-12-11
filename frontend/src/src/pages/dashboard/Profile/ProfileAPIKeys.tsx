@@ -14,8 +14,11 @@ import { Label } from "@/components/ui/label"
 import { useEffect, useState } from "react"
 import type { APIKey } from "@/api/auth/types"
 import { getApiKeys, deleteApiKey, createApiKey } from "@/api/auth/apikeys"
+import { useAuth } from "@/context/AuthContext"
 
 export default function ProfileAPIKeys(){
+  const { user } = useAuth();
+  const canCreate = !user?.is_superuser && (user?.roles?.includes("client") ?? false);
   const [apiKeys, setApiKeys] = useState<APIKey[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -64,11 +67,6 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
 
     try {
       const response = await createApiKey(name);
-      
-      // DEBUG: Zerknij w konsolę w przeglądarce po dodaniu klucza!
-      // Upewnij się, że obiekt zawiera pole "id". 
-      // Jeśli ma format { data: { id: ... } }, musisz użyć response.data
-      console.log("Co zwraca backend?", response);
       
       // Założenie: backend faktycznie zwraca płaski obiekt { id, name, key, ... }
       const { key, ...newApiKeyData } = response;
@@ -145,9 +143,10 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
         </div>
         
         {/* Modal TWORZENIA klucza */}
+        {!canCreate && <p className="text-sm text-muted-foreground mb-2">Only requester accounts can create API keys.</p>}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="w-[200px] mt-5" variant="outline">Create API Key</Button>
+            <Button className="w-[200px] mt-5" variant="outline" disabled={!canCreate}>Create API Key</Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-sm">
             <form onSubmit={handleCreateApiKey}>

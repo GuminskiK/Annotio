@@ -6,7 +6,7 @@ from sqlmodel import select
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser
+from src.app.deps.users import CurrentUser, RequesterIntegrationUser
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
@@ -16,7 +16,9 @@ from src.app.modules.tasks.models.TaskAssignments import (
     AuditorReviewQueueItem,
     TaskAssignmentRead,
     TaskAssignmentSafeRead,
+    TaskAssignmentStatus,
 )
+from src.app.modules.tasks.services.export import fetch_task_result
 from src.app.modules.tasks.models.TaskViews import (
     TaskAssignmentView,
     TaskReserveRequest,
@@ -134,12 +136,16 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
 @router.get("/{assignment_id}/response-files/{file_id}")
 async def get_assignment_response_file(
     session: db_session,
-    user: CurrentUser,
+    user: RequesterIntegrationUser,
     assignment_id: UUID,
     file_id: UUID,
 ):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
-    if assignment.worker_id != user.user_id and not await can_review_assignment(
+    if user.auth_method == "api_key":
+        if assignment.task_id is None or assignment.status != TaskAssignmentStatus.ACCEPTED:
+            raise HTTPException(status_code=404, detail="Result file not found")
+        await fetch_task_result(session, assignment.task_id, user.user_id)
+    elif assignment.worker_id != user.user_id and not await can_review_assignment(
         session,
         assignment,
         user.user_id,

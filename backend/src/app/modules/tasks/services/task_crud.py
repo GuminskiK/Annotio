@@ -158,7 +158,11 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
     if task.campaign_id is None:
         raise CampaignIDRequiredException()
 
-    campaign_result = await session.exec(select(Campaign).where(Campaign.id == task.campaign_id, Campaign.client_id == owner_id))
+    campaign_result = await session.exec(
+        select(Campaign)
+        .where(Campaign.id == task.campaign_id, Campaign.client_id == owner_id)
+        .with_for_update()
+    )
     campaign = campaign_result.one_or_none()
 
     if campaign is None:
@@ -208,7 +212,7 @@ async def create_bulk_tasks(
         select(Campaign).where(
             Campaign.id == task.campaign_id,
             Campaign.client_id == owner_id,
-        )
+        ).with_for_update()
     )
     campaign = campaign_result.one_or_none()
     if campaign is None:
@@ -391,12 +395,20 @@ async def list_tasks(
 
 async def update_task(session: AsyncSession, task_update: TaskUpdate, task_id: UUID, owner_id: UUID):
 
-    result = await session.exec(select(Task).where(Task.id == task_id, Task.owner_id == owner_id))
-    db_task = result.one_or_none()
+    result = await session.exec(
+        select(Task, col(Campaign.status))
+        .join(Campaign, col(Task.campaign_id) == col(Campaign.id))
+        .where(Task.id == task_id, Task.owner_id == owner_id, Campaign.client_id == owner_id)
+        .with_for_update()
+    )
+    task_row = result.one_or_none()
 
-    if not db_task:
+    if not task_row:
         logger.warning("task_update_failed_not_found", task_id=str(task_id), owner_id=str(owner_id))
         raise TaskNotFoundException()
+    db_task, campaign_status = task_row
+    if campaign_status != CampaignStatus.DRAFT:
+        raise CampaignNotDraft()
 
     update_data = task_update.model_dump(exclude_unset=True)
 

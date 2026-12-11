@@ -421,8 +421,9 @@ async def get_owned_upload_session(
     session: AsyncSession,
     upload_id: UUID,
     user_id: UUID,
+    task_resources_only: bool = False,
 ) -> FileUploadSession:
-    result = await session.exec(
+    query = (
         select(FileUploadSession)
         .where(
             FileUploadSession.id == upload_id,
@@ -430,6 +431,9 @@ async def get_owned_upload_session(
         )
         .with_for_update()
     )
+    if task_resources_only:
+        query = query.where(FileUploadSession.purpose == "task_resource")
+    result = await session.exec(query)
     upload = result.one_or_none()
     if upload is None:
         raise HTTPException(status_code=404, detail="Upload session not found")

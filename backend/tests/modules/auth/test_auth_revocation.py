@@ -22,13 +22,13 @@ async def test_stale_session_is_rejected_after_account_block(
 
 @pytest.mark.asyncio
 async def test_stale_api_key_cache_is_rejected_after_key_revocation(
-    authenticated_client,
+    requester_client,
     client,
     db_session,
     fake_redis,
-    user: User,
+    requester_user: User,
 ):
-    create_response = authenticated_client.post(
+    create_response = requester_client.post(
         "/apikeys",
         json={"name": "Revocation test"},
     )
@@ -38,14 +38,14 @@ async def test_stale_api_key_cache_is_rejected_after_key_revocation(
 
     cached_key = await fake_redis.get(f"apikey:{key_hash}")
     assert cached_key is not None
-    user.is_blocked = True
-    db_session.add(user)
+    requester_user.is_blocked = True
+    db_session.add(requester_user)
     await db_session.commit()
 
     # Simulate a missed cache invalidation; authorization must still fail closed.
     await fake_redis.set(f"apikey:{key_hash}", cached_key)
     response = client.get(
-        "/users/me",
+        "/export/campaign/00000000-0000-0000-0000-000000000000",
         headers={"X-API-Key": api_key},
     )
 

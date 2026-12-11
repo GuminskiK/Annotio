@@ -11,6 +11,7 @@ from src.app.core.exceptions import (
 )
 from src.app.core.logger import get_logger
 from src.app.modules.campaigns.models.Campaigns import Campaign
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -18,6 +19,18 @@ from src.app.modules.tasks.models.TaskAssignments import (
 from src.app.modules.tasks.models.Tasks import Task
 
 logger = get_logger(__name__)
+
+
+def _result_file_data(file: AssignmentResponseFile) -> dict[str, Any]:
+    return {
+        "id": file.id,
+        "assignment_id": file.assignment_id,
+        "question_key": file.question_key,
+        "original_name": file.original_name,
+        "content_type": file.content_type,
+        "size_bytes": file.size_bytes,
+        "url": f"/api/task_assignments/{file.assignment_id}/response-files/{file.id}",
+    }
 
 
 async def fetch_task_result(session: AsyncSession, task_id: UUID, user_id: UUID) -> dict:
@@ -49,9 +62,19 @@ async def fetch_task_result(session: AsyncSession, task_id: UUID, user_id: UUID)
         )
     )
 
+    files_result = await session.exec(
+        select(AssignmentResponseFile)
+        .join(TaskAssignment, col(AssignmentResponseFile.assignment_id) == col(TaskAssignment.id))
+        .where(
+            TaskAssignment.task_id == task_id,
+            TaskAssignment.status == TaskAssignmentStatus.ACCEPTED,
+            cast(Any, TaskAssignment.result_data_json).is_not(None),
+        )
+    )
     payload = {
         "task_id": task_id,
         "results": list(result.all()),
+        "files": [_result_file_data(file) for file in files_result.all()],
     }
     logger.info(
         "task_result_exported",
@@ -109,10 +132,26 @@ async def fetch_campaign_result(session: AsyncSession, campaign_id: UUID, user_i
         if result_data is not None:
             grouped.setdefault(task_id, []).append(cast(dict[str, Any], result_data))
 
+    files_result = await session.exec(
+        select(TaskAssignment.task_id, AssignmentResponseFile)
+        .join(AssignmentResponseFile, col(AssignmentResponseFile.assignment_id) == col(TaskAssignment.id))
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .join(completed_task_ids, completed_task_ids.c.task_id == Task.id)
+        .where(
+            Task.campaign_id == campaign_id,
+            TaskAssignment.status == TaskAssignmentStatus.ACCEPTED,
+            cast(Any, TaskAssignment.result_data_json).is_not(None),
+        )
+    )
+    files_by_task: dict[UUID, list[dict[str, Any]]] = {}
+    for task_id, file in files_result.all():
+        if task_id is not None:
+            files_by_task.setdefault(task_id, []).append(_result_file_data(file))
+
     payload = {
         "campaign_id": campaign_id,
         "results": [
-            {"task_id": task_id, "results": results}
+            {"task_id": task_id, "results": results, "files": files_by_task.get(task_id, [])}
             for task_id, results in grouped.items()
         ],
     }

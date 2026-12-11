@@ -1,5 +1,27 @@
 # Task file storage
 
+## Requester API keys
+
+Only active requester (`client` role), non-administrator accounts can create and
+use API keys. Keys are shown once and are intended for server-side integrations;
+never expose them in browser code or logs. Authenticate with `X-API-Key`.
+Existing keys immediately lose access if the owner loses the requester role or
+becomes an administrator.
+
+API keys can create campaigns (`POST /api/campaigns`), create tasks
+(`POST /api/tasks`, `POST /api/tasks/bulk`) and edit tasks in owned draft
+campaigns (`PATCH /api/tasks/{id}`). Task-resource uploads use the `/api/uploads`
+multipart endpoints; assignment-response uploads are not allowed.
+
+Owners can retrieve completed results with `GET /api/export/campaign/{id}` and
+`GET /api/export/task/{id}`, and progress with the corresponding `/api/stats`
+endpoints. Result files can be downloaded from their response-file URLs after the
+task's required assignments have been accepted. The exports include these URLs
+and file metadata in a `files` array for each completed task. All existing ownership checks
+apply. Campaign activation, task execution, account and API-key management,
+financial operations, and administration require a session rather than an API
+key. Activate campaigns in the application before collecting results.
+
 Task input and response files are stored in SeaweedFS using its S3-compatible
 API. The backend keeps file metadata in PostgreSQL and issues short-lived
 presigned URLs; file bytes travel directly between the browser and SeaweedFS
