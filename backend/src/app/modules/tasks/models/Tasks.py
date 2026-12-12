@@ -32,7 +32,7 @@ class TaskBase(SQLModel):
     campaign_id: uuid.UUID = Field(foreign_key="campaign.id", index=True)
     data_json: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
     reward: Decimal = Field(default=0, ge=settings.MIN_REWARD_AMOUNT, max_digits=10, decimal_places=2)
-    required_assignments: int = Field(default=1)
+    required_assignments: int = Field(default=1, ge=1)
     max_assignments_per_worker: int | None = Field(default=1, gt=0)
     time_limit_minutes: int = Field(default=30, ge=settings.MIN_TASK_TIME_LIMIT_MINUTES)
 
@@ -45,6 +45,10 @@ class TaskBase(SQLModel):
 class Task(TaskBase, table=True):
     __table_args__ = (
         CheckConstraint("reward >= 0", name="ck_task_reward_non_negative"),
+        CheckConstraint(
+            "required_assignments >= 1",
+            name="ck_task_required_assignments_positive",
+        ),
         CheckConstraint(
             "max_assignments_per_worker IS NULL OR max_assignments_per_worker > 0",
             name="ck_task_worker_execution_limit_positive",
@@ -82,5 +86,11 @@ class TaskPage(SQLModel):
 class TaskUpdate(SQLModel):
     data_json: dict[str, Any] | None = None
     reward: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
-    required_assignments: int | None = None
+    required_assignments: int | None = Field(default=None, ge=1)
+    time_limit_minutes: int | None = Field(
+        default=None,
+        ge=settings.MIN_TASK_TIME_LIMIT_MINUTES,
+    )
     max_assignments_per_worker: int | None = Field(default=None, gt=0)
+    task_content_type: TaskContentType | None = None
+    task_answer_type: TaskAnswerType | None = None

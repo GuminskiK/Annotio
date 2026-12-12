@@ -46,7 +46,7 @@ async def create_active_task(
 ) -> tuple[Campaign, Task]:
     campaign = Campaign(
         id=uuid4(),
-        client_id=requester.id,
+        requester_id=requester.id,
         title="Quality test campaign",
         description="Quality worker test",
         acceptance_strategy=strategy,

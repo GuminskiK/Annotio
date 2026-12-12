@@ -231,7 +231,7 @@ async def pay_the_worker(
     if campaign.locked_budget < amount:
         raise BadRequestException("Insufficient locked balance")
 
-    requester_wallet = await _get_wallet_for_update(session, campaign.client_id)
+    requester_wallet = await _get_wallet_for_update(session, campaign.requester_id)
     if requester_wallet.locked_balance < amount:
         raise BadRequestException("Insufficient locked wallet balance")
 

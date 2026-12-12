@@ -84,7 +84,7 @@ async def fetch_campaign_stats(session: AsyncSession, campaign_id: UUID, user_id
     campaign_result = await session.exec(
         select(Campaign).where(
             Campaign.id == campaign_id,
-            Campaign.client_id == user_id,
+            Campaign.requester_id == user_id,
         )
     )
     if campaign_result.one_or_none() is None:
@@ -102,6 +102,7 @@ async def fetch_public_campaign_stats(
         select(Campaign).where(
             Campaign.id == campaign_id,
             Campaign.status == CampaignStatus.ACTIVE,
+            Campaign.pause_requested_at.is_(None),
         )
     )
     if campaign_result.one_or_none() is None:

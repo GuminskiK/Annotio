@@ -4,10 +4,14 @@ from uuid import UUID
 from fastapi import APIRouter, Header
 from sqlmodel import select
 from src.app.core.config import settings
-from src.app.core.exceptions import BadRequestException, ResourceNotFoundException
+from src.app.core.exceptions import (
+    BadRequestException,
+    ForbiddenException,
+    ResourceNotFoundException,
+)
 from src.app.deps.dbs import db_session
-from src.app.deps.users import AdminUser, CurrentUser
-from src.app.modules.auth.models.Users import User
+from src.app.deps.users import AdminUser, CurrentUser, WorkerUser
+from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.finance.models.PaymentOperation import (
     PaymentOperation,
     PaymentOperationAdminRead,
@@ -52,11 +56,18 @@ async def post_payment_operation(
     user: CurrentUser,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
 ):
-    if payload.type.value == "DEPOSIT" and not (
-        any(role.value in ("client", "requester") for role in user.roles)
+    if (
+        payload.type.value == "DEPOSIT"
+        and Role.REQUESTER not in user.roles
+        and not user.is_superuser
     ):
-        from src.app.core.exceptions import AdminNeededException
-        raise AdminNeededException()
+        raise ForbiddenException("The requester role is required to deposit funds")
+    if (
+        payload.type.value == "WITHDRAWAL"
+        and Role.WORKER not in user.roles
+        and not user.is_superuser
+    ):
+        raise ForbiddenException("The worker role is required to withdraw funds")
 
     provider = "stripe" if settings.STRIPE_CONNECT_ENABLED else "manual"
     requires_admin_approval = (
@@ -118,7 +129,7 @@ async def start_payment_checkout(
 async def process_my_stripe_withdrawal(
     operation_id: UUID,
     session: db_session,
-    user: CurrentUser,
+    user: WorkerUser,
 ):
     if not settings.STRIPE_CONNECT_ENABLED:
         raise BadRequestException("Stripe Connect is disabled")

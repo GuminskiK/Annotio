@@ -1,7 +1,7 @@
 
 
 from uuid import uuid4
-from typing import Any, get_args
+from typing import get_args
 from fastapi.testclient import TestClient
 import pytest
 import pytest_asyncio
@@ -15,7 +15,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.auth.utils.users_utils import get_blind_index
 from src.app.modules.auth.utils.email_crypto import encrypt_email
-from src.app.deps.users import AdminUser, CurrentUser, auth_dependency
+from src.app.deps.users import AdminUser
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 
@@ -35,7 +35,6 @@ async def user(db_session: AsyncSession) -> User:
     db_session.add(Wallet(user_id=fresh_user.id))
     await db_session.commit()
     await db_session.refresh(fresh_user)
-    fresh_user.email = TEST_USER_EMAIL
     return fresh_user
 
 @pytest_asyncio.fixture
@@ -47,13 +46,12 @@ async def requester_user(db_session: AsyncSession) -> User:
         is_activated=True,
         hashed_password=get_password_hash(TEST_REQUESTER_PASSWORD),
         email_blind_index=get_blind_index(TEST_REQUESTER_EMAIL),
-        roles=[Role.CLIENT],
+        roles=[Role.WORKER, Role.REQUESTER],
     )
     db_session.add(requester_user)
     db_session.add(Wallet(user_id=requester_user.id))
     await db_session.commit()
     await db_session.refresh(requester_user)
-    requester_user.email = TEST_REQUESTER_EMAIL
     return requester_user
 
 # Zalogowani użytkownicy
@@ -90,11 +88,6 @@ def requester_client(client_factory, requester_user: User) -> TestClient:
     csrf_response = client.get("/auth/csrf")
     assert csrf_response.status_code == 200, csrf_response.text
     client.headers.update({"X-CSRF-Token": csrf_response.json()["csrf_token"]})
-
-    response = client.patch(
-        f"/users/{requester_user.id}/roles",
-        json={"role": "client"},
-    )
 
     return client
 

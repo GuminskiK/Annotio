@@ -36,7 +36,7 @@ async def generate_api_key_for_user(
         raise UserNotFoundException()
     if user.is_blocked or user.is_anonymized or not user.is_activated:
         raise ForbiddenException("This account cannot create API keys")
-    if user.is_superuser or Role.CLIENT not in user.roles:
+    if user.is_superuser or Role.REQUESTER not in user.roles:
         raise ForbiddenException("API keys are restricted to requester accounts")
     apikey = APIKey(
         name=name, hashed_key=hashed, key_hint=hashed[:4] + hashed[-4:], user_id=user_id

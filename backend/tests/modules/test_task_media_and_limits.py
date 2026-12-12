@@ -25,7 +25,7 @@ from src.app.modules.tasks.services.file_upload_worker import (
 
 async def create_campaign(db_session, requester_user: User) -> Campaign:
     campaign = Campaign(
-        client_id=requester_user.id,
+        requester_id=requester_user.id,
         title="Media test campaign",
         description="",
         acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
@@ -121,6 +121,8 @@ async def test_expired_reservation_does_not_consume_worker_execution_limit(
     authenticated_client,
 ):
     campaign = await create_campaign(db_session, requester_user)
+    campaign.status = CampaignStatus.ACTIVE
+    db_session.add(campaign)
     task = Task(
         campaign_id=campaign.id,
         owner_id=requester_user.id,

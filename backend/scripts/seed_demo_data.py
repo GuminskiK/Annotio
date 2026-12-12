@@ -116,7 +116,7 @@ async def _ensure_user(
         )
         session.add(user)
         session.add(QualityMetric(user_id=user.id))
-    elif str(user.email).lower() != email.lower():
+    elif user.email_blind_index != get_blind_index(email):
         raise RuntimeError(
             f"Username {username} already exists with a different email; refusing to modify it."
         )
@@ -144,7 +144,7 @@ async def _ensure_campaign(
     name: str,
     title: str,
     description: str,
-    client_id: UUID,
+    requester_id: UUID,
     strategy: AcceptanceStrategy,
     status: CampaignStatus,
     locked_budget: Decimal = Decimal(0),
@@ -157,14 +157,14 @@ async def _ensure_campaign(
             id=campaign_id,
             title=title,
             description=description,
-            client_id=client_id,
+            requester_id=requester_id,
             acceptance_strategy=strategy,
             status=status,
             locked_budget=locked_budget,
             completed_at=completed_at,
         )
         session.add(campaign)
-    elif campaign.client_id != client_id:
+    elif campaign.requester_id != requester_id:
         raise RuntimeError(f"Demo campaign {name} is owned by a different account.")
     elif completed_at is not None and campaign.completed_at is None:
         campaign.completed_at = completed_at
@@ -631,7 +631,7 @@ async def _ensure_retention_examples(
         name="retention-demo",
         title="Przykład retencji danych",
         description="Zakończona kampania z plikami przeznaczonymi do usunięcia przez retencję.",
-        client_id=requester.id,
+        requester_id=requester.id,
         strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.FINISHED,
         completed_at=completed_at,
@@ -741,7 +741,7 @@ async def seed_demo_data(
         session,
         _REQUESTER_USERNAME,
         _REQUESTER_EMAIL,
-        [Role.CLIENT, Role.WORKER],
+        [Role.REQUESTER, Role.WORKER],
         password,
     )
     auditor = await _ensure_user(
@@ -761,7 +761,7 @@ async def seed_demo_data(
         )
         for username, roles in (
             ("annotio_demo_rank_worker", [Role.WORKER]),
-            ("annotio_demo_rank_requester", [Role.CLIENT, Role.WORKER]),
+            ("annotio_demo_rank_requester", [Role.REQUESTER, Role.WORKER]),
             ("annotio_demo_rank_auditor", [Role.AUDITOR, Role.WORKER]),
         )
     ]
@@ -799,7 +799,7 @@ async def seed_demo_data(
         name="active",
         title="Annotio — kampania demonstracyjna",
         description="Przykładowe taski, historia wykonań, spór i kolejka audytora.",
-        client_id=requester.id,
+        requester_id=requester.id,
         strategy=AcceptanceStrategy.AUDITOR_REQUIRED,
         status=CampaignStatus.ACTIVE,
         locked_budget=total_budget,
@@ -809,7 +809,7 @@ async def seed_demo_data(
         name="draft",
         title="Szkic do publikacji",
         description="Szkic z gotowym taskiem do przetestowania publikacji.",
-        client_id=requester.id,
+        requester_id=requester.id,
         strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.DRAFT,
     )
@@ -818,7 +818,7 @@ async def seed_demo_data(
         name="ranking",
         title="Przykładowa historia rankingu",
         description="Zakończone przykładowe zadania dla trzech profili z różnymi wynikami.",
-        client_id=requester.id,
+        requester_id=requester.id,
         strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.ACTIVE,
     )

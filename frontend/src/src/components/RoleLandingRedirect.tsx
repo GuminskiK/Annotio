@@ -7,7 +7,7 @@ function getRoleLandingPath(
 ): string {
   if (user?.is_superuser) return "/admin/manage_users";
   const roles = user?.roles?.map((role) => role.toLowerCase()) || [];
-  if (roles.includes("client") || roles.includes("requester")) {
+  if (roles.includes("requester")) {
     return "/campaigns/mine";
   }
   if (roles.includes("auditor")) return "/auditor/reviews";

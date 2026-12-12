@@ -3,7 +3,7 @@ from sqlmodel import select
 from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.SessionData import SessionData
-from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.models.Users import Role, User
 
 
 @pytest.mark.asyncio
@@ -58,11 +58,85 @@ async def test_user_can_add_auditor_and_requester_roles_to_self(authenticated_cl
 
     requester_response = authenticated_client.patch(
         "/users/me/access",
-        json={"role": "client"},
+        json={"role": "requester"},
     )
     assert requester_response.status_code == 200
-    assert "client" in requester_response.json()["roles"]
+    assert "requester" in requester_response.json()["roles"]
 
+
+@pytest.mark.asyncio
+async def test_requester_role_adds_auditor_and_unlocks_campaign_creation(
+    authenticated_client,
+):
+    denied_response = authenticated_client.post(
+        "/campaigns",
+        json={
+            "title": "Requester-owned campaign",
+            "description": "Test campaign",
+            "acceptance_strategy": "auto_accept",
+        },
+    )
+    assert denied_response.status_code == 403
+
+    response = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "requester"},
+    )
+    assert response.status_code == 200
+    assert response.json()["roles"] == ["worker", "requester", "auditor"]
+
+    campaign_response = authenticated_client.post(
+        "/campaigns",
+        json={
+            "title": "Requester-owned campaign",
+            "description": "Test campaign",
+            "acceptance_strategy": "auto_accept",
+        },
+    )
+    assert campaign_response.status_code == 201
+    assert campaign_response.json()["requester_id"] == response.json()["id"]
+
+
+@pytest.mark.asyncio
+async def test_adding_existing_requester_role_adds_missing_auditor(
+    authenticated_client,
+    user,
+    db_session,
+):
+    user.roles = [Role.WORKER, Role.REQUESTER]
+    db_session.add(user)
+    await db_session.commit()
+
+    response = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "requester"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["roles"] == ["worker", "requester", "auditor"]
+
+
+@pytest.mark.asyncio
+async def test_worker_only_endpoints_reject_accounts_without_worker_role(
+    authenticated_client,
+    user,
+    db_session,
+):
+    user.roles = [Role.REQUESTER]
+    db_session.add(user)
+    await db_session.commit()
+
+    response = authenticated_client.get("/task_assignments/mine")
+    assert response.status_code == 403
+    assert authenticated_client.get("/tasks").status_code == 403
+    assert authenticated_client.get("/campaigns/mine").status_code == 200
+    assert authenticated_client.get("/task_assignments/review-queue").status_code == 403
+
+
+def test_monitoring_and_user_management_endpoints_are_admin_only(authenticated_client):
+    assert authenticated_client.get("/containers/").status_code == 403
+    assert authenticated_client.get("/privacy").status_code == 403
+    assert authenticated_client.get("/users").status_code == 403
 
 @pytest.mark.asyncio
 async def test_user_cannot_self_assign_worker_role(authenticated_client):
@@ -82,6 +156,7 @@ async def test_admin_can_block_user_and_revoke_sessions_and_api_key(
     db_session,
     fake_redis,
 ):
+    assert user.email.startswith("gcm:v1:")
     session_id = "session-to-revoke"
     session_data = SessionData(
         session_id=session_id,

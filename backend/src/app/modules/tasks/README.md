@@ -2,14 +2,14 @@
 
 ## Requester API keys
 
-Only active requester (`client` role), non-administrator accounts can create and
+Only active requester (`requester` role), non-administrator accounts can create and
 use API keys. Keys are shown once and are intended for server-side integrations;
 never expose them in browser code or logs. Authenticate with `X-API-Key`.
 Existing keys immediately lose access if the owner loses the requester role or
 becomes an administrator.
 
 API keys can create campaigns (`POST /api/campaigns`), create tasks
-(`POST /api/tasks`, `POST /api/tasks/bulk`) and edit tasks in owned draft
+(`POST /api/tasks`, `POST /api/tasks/bulk`) and edit tasks in owned draft or paused
 campaigns (`PATCH /api/tasks/{id}`). Task-resource uploads use the `/api/uploads`
 multipart endpoints; assignment-response uploads are not allowed.
 
@@ -75,8 +75,16 @@ so media clients can use byte-range requests for seeking and playback.
 
 Deleting a task also deletes its completed resource objects and aborts its
 pending multipart uploads. Expired incomplete uploads are aborted by the upload
-cleanup worker. Apply schema changes with `alembic upgrade head`; Docker Compose
-runs migrations before starting the backend.
+cleanup worker. Assignment records and their operational metadata remain for
+history, while task response payloads and files are removed.
+
+Campaigns require at least one task to publish. Active and finished campaigns
+and their tasks cannot be edited or deleted. Pausing immediately stops new
+reservations, then waits for existing assignments to close before refunding
+unused budget; resuming locks funds for the remaining required assignments.
+Tasks and campaigns can be edited or deleted while draft or paused. Apply
+schema changes with `alembic upgrade head`; Docker Compose runs migrations
+before starting the backend.
 
 ## Media annotations
 

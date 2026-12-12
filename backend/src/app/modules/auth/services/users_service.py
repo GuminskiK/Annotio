@@ -32,6 +32,7 @@ from src.app.modules.auth.models.Users import (
     User,
     UserAccessUpdate,
     UserCreate,
+    UserRead,
     UserUpdate,
 )
 from src.app.modules.auth.services.email_service import (
@@ -57,6 +58,13 @@ from src.app.modules.finance.models.Wallet import Wallet
 
 logger = get_logger(__name__)
 
+
+def _user_read_with_plaintext_email(user: User) -> UserRead:
+    response = UserRead.model_validate(user)
+    response.email = get_plaintext_email(user)
+    return response
+
+
 async def create_user(
         session: AsyncSession,
         user: UserCreate,
@@ -72,12 +80,12 @@ async def create_user(
     
     hashed = get_password_hash(user.plain_password)
 
-    user_data = user.model_dump(exclude={"plain_password"})
-    email_blind_index = get_blind_index(user_data["email"])
+    user_data = user.model_dump(exclude={"plain_password", "email"})
+    email_blind_index = get_blind_index(user.email)
 
     db_user = User(
         **user_data,
-        email=encrypt_email(user_data["email"]),
+        email=encrypt_email(user.email),
         hashed_password=hashed,
         email_blind_index=email_blind_index,
     )
@@ -98,9 +106,7 @@ async def create_user(
 
 
     background_tasks.add_task(send_activation_email, user.email, token)
-    db_user.email = user.email
-
-    return db_user
+    return _user_read_with_plaintext_email(db_user)
 
 async def fetch_user_by_id(
     session: AsyncSession, 
@@ -254,7 +260,7 @@ async def update_user_access(
     session: AsyncSession,
     user_id: UUID,
     access_update: UserAccessUpdate,
-) -> User:
+) -> UserRead:
     user = await get_user_by_id(session, user_id)
     if not user:
         raise UserNotFoundException()
@@ -264,10 +270,15 @@ async def update_user_access(
         for role in user.roles
     ]
     user.roles = roles
-    if access_update.role in roles:
-        return user
+    roles_to_add = [access_update.role]
+    if access_update.role == Role.REQUESTER:
+        roles_to_add.append(Role.AUDITOR)
 
-    user.roles = [*roles, access_update.role]
+    roles_to_add = [role for role in roles_to_add if role not in roles]
+    if not roles_to_add:
+        return _user_read_with_plaintext_email(user)
+
+    user.roles = [*roles, *roles_to_add]
 
     session.add(user)
     await session.commit()
@@ -283,8 +294,7 @@ async def update_user_access(
             session_id,
             {"roles": user.roles},
         )
-    user.email = get_plaintext_email(user)
-    return user
+    return _user_read_with_plaintext_email(user)
     
 
 async def _revoke_user_access(
@@ -525,7 +535,7 @@ async def set_user_blocked(
     redis_client: redis.Redis,
     user_id: UUID,
     is_blocked: bool,
-) -> User:
+) -> UserRead:
     if is_blocked:
         await block_user(session, user_id, redis_client)
     else:
@@ -549,11 +559,8 @@ async def set_user_blocked(
         await session.refresh(user)
         await _sync_blocked_user_access(session, redis_client, user, blocked=False)
         logger.info("user_unblocked_successfully", user_id=str(user_id))
-        user.email = get_plaintext_email(user)
-        return user
 
     user = await get_user_by_id(session, user_id)
     if not user:
         raise UserNotFoundException()
-    user.email = get_plaintext_email(user)
-    return user
+    return _user_read_with_plaintext_email(user)

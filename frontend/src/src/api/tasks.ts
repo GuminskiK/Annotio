@@ -458,6 +458,21 @@ export async function deleteTask(taskId: string): Promise<void> {
   await api.delete(`/api/tasks/${taskId}`);
 }
 
+export async function updateTask(
+  taskId: string,
+  payload: {
+    data_json?: Task["data_json"];
+    reward?: string;
+    time_limit_minutes?: number;
+    required_assignments?: number;
+    max_assignments_per_worker?: number | null;
+    task_content_type?: TaskContentType;
+    task_answer_type?: TaskAnswerType;
+  },
+): Promise<Task> {
+  return (await api.patch<Task>(`/api/tasks/${taskId}`, payload)).data;
+}
+
 export type TaskStats = {
   task_id: string;
   campaign_id: string;

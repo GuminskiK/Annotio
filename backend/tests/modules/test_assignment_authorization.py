@@ -19,7 +19,7 @@ async def test_assignment_reads_are_owner_scoped_and_omit_sensitive_fields(
     user: User,
 ):
     campaign = Campaign(
-        client_id=requester_user.id,
+        requester_id=requester_user.id,
         title="Private campaign",
         description="",
         acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,

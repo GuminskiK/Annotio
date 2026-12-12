@@ -26,7 +26,7 @@ const money = (amount: string | number) =>
 export default function WalletPage() {
   const { user } = useAuth();
   const roles = user?.roles?.map((role) => role.toLowerCase()) ?? [];
-  const canDeposit = roles.includes("client") || roles.includes("requester");
+  const canDeposit = roles.includes("requester");
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [operations, setOperations] = useState<PaymentOperation[]>([]);

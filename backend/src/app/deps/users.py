@@ -8,7 +8,11 @@ from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import APIKeyHeader
 from sqlmodel import select
 from src.app.core.config import settings
-from src.app.core.exceptions import AdminNeededException, NoSessionAndNoAPIKey
+from src.app.core.exceptions import (
+    AdminNeededException,
+    ForbiddenException,
+    NoSessionAndNoAPIKey,
+)
 from src.app.deps.dbs import db_deps, db_session, redis_pure
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
@@ -43,6 +47,18 @@ class AuthDependency:
         return await self._authenticate(request, response, db, None)
 
     async def get_requester_integration_user(
+        self,
+        request: Request,
+        response: Response,
+        db: db_session,
+        api_key: str | None = Depends(api_key_header),
+    ) -> CurrentUserContext:
+        user = await self._authenticate(request, response, db, api_key)
+        if not user.is_superuser and Role.REQUESTER not in user.roles:
+            raise ForbiddenException("The requester role is required")
+        return user
+
+    async def get_authenticated_integration_user(
         self,
         request: Request,
         response: Response,
@@ -149,7 +165,7 @@ class AuthDependency:
                         detail="API key is revoked or the account is inactive",
                     )
 
-                if user.is_superuser or Role.CLIENT not in user.roles:
+                if user.is_superuser or Role.REQUESTER not in user.roles:
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail="API keys are restricted to requester accounts",
@@ -193,4 +209,30 @@ RequesterIntegrationUser = Annotated[
     CurrentUserContext,
     Depends(auth_dependency.get_requester_integration_user),
 ]
+AuthenticatedIntegrationUser = Annotated[
+    CurrentUserContext,
+    Depends(auth_dependency.get_authenticated_integration_user),
+]
 AdminUser = Annotated[CurrentUserContext, Depends(auth_dependency.get_current_admin_session())]
+
+
+def _require_business_role(role: Role):
+    async def dependency(user: CurrentUser) -> CurrentUserContext:
+        if not user.is_superuser and role not in user.roles:
+            raise ForbiddenException(f"The {role.value} role is required")
+        return user
+
+    return dependency
+
+WorkerUser = Annotated[
+    CurrentUserContext,
+    Depends(_require_business_role(Role.WORKER)),
+]
+AuditorUser = Annotated[
+    CurrentUserContext,
+    Depends(_require_business_role(Role.AUDITOR)),
+]
+RequesterUser = Annotated[
+    CurrentUserContext,
+    Depends(_require_business_role(Role.REQUESTER)),
+]

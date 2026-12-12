@@ -74,7 +74,7 @@ export default function AdminNotifications() {
             >
               <option value="worker">Workers</option>
               <option value="auditor">Auditors</option>
-              <option value="client">Requesters</option>
+              <option value="requester">Requesters</option>
             </select>
           </div>
         )}

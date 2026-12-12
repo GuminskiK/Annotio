@@ -86,10 +86,10 @@ async def test_admin_can_send_to_role_or_everyone(db_session, user, requester_us
         ),
     )
 
-    assert role_count == 1
+    assert role_count == 2
     assert all_count == 2
     assert len(await list_user_notifications(db_session, user.id)) == 2
-    assert len(await list_user_notifications(db_session, requester_user.id)) == 1
+    assert len(await list_user_notifications(db_session, requester_user.id)) == 2
 
 
 @pytest.mark.asyncio

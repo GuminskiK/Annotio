@@ -140,15 +140,15 @@ async def can_review_assignment(
         return True
 
     campaign_result = await session.exec(
-        select(Campaign.id, Campaign.client_id)
+        select(Campaign.id, Campaign.requester_id)
         .join(Task, col(Task.campaign_id) == col(Campaign.id))
         .where(Task.id == assignment.task_id)
     )
     campaign = campaign_result.one_or_none()
     if campaign is None:
         return False
-    campaign_id, client_id = campaign
-    if client_id == user_id:
+    campaign_id, requester_id = campaign
+    if requester_id == user_id:
         return True
     if Role.AUDITOR not in roles:
         return False

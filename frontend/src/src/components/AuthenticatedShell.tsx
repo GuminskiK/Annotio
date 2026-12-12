@@ -22,7 +22,7 @@ export default function AuthenticatedShell() {
     const modes: ViewMode[] = [];
     if (businessRoles.includes("worker")) modes.push("worker");
     if (businessRoles.includes("auditor")) modes.push("auditor");
-    if (businessRoles.includes("client") || businessRoles.includes("requester")) {
+    if (businessRoles.includes("requester")) {
       modes.push("requester");
     }
     return modes.length > 0 ? modes : ["worker"];

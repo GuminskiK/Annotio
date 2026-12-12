@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Request
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser
+from src.app.deps.users import WorkerUser
 from src.app.modules.auth.models.Users import User
 from src.app.modules.auth.utils.email_crypto import decrypt_email
 from src.app.modules.finance.services.payment_operation_service import (
@@ -22,7 +22,7 @@ webhook_router = APIRouter(prefix="/stripe", tags=["stripe-webhooks"])
 
 
 @router.get("/status")
-async def get_stripe_connect_status(session: db_session, user: CurrentUser):
+async def get_stripe_connect_status(session: db_session, user: WorkerUser):
     status = {
         "enabled": settings.STRIPE_CONNECT_ENABLED,
         "connected": False,
@@ -46,7 +46,7 @@ async def get_stripe_connect_status(session: db_session, user: CurrentUser):
 
 
 @router.post("/onboarding")
-async def start_connect_onboarding(session: db_session, user: CurrentUser):
+async def start_connect_onboarding(session: db_session, user: WorkerUser):
     if not settings.STRIPE_CONNECT_ENABLED:
         raise HTTPException(status_code=404, detail="Stripe Connect is disabled")
 

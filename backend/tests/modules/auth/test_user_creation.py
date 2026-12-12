@@ -7,6 +7,8 @@ from src.app.modules.auth.models.Tokens import TokenTypes
 from datetime import timedelta
 from src.app.modules.auth.models.Users import User
 from src.app.modules.auth.utils.auth_utils import verify_password
+from src.app.modules.auth.utils.email_crypto import encrypt_email
+from src.app.modules.auth.utils.users_utils import get_blind_index
 from tests.conf_and_utils.variables_and_payloads import TEST_USER_USERNAME, TEST_USER_EMAIL, TEST_USER_PASSWORD
 
 def assert_is_uuid4(value: str):
@@ -30,7 +32,7 @@ async def test_post_good(client, db_session):
     data = response.json()
 
     assert data["username"] == TEST_USER_USERNAME
-    assert data["email"] == TEST_USER_EMAIL
+    assert data["email"] == TEST_USER_EMAIL.lower()
     assert_is_uuid4(data["id"])
 
     assert data["roles"] == ["worker"]
@@ -80,9 +82,9 @@ async def test_admin_user_list_accepts_existing_reserved_domain_email(
 ):
     demo_user = User(
         username="annotio_demo_requester",
-        email="annotio_demo_requester@annotio.local",
+        email=encrypt_email("annotio_demo_requester@annotio.local"),
         hashed_password="not-used-in-this-test",
-        email_blind_index="demo-email-index",
+        email_blind_index=get_blind_index("annotio_demo_requester@annotio.local"),
         is_activated=True,
     )
     db_session.add(demo_user)
@@ -174,8 +176,6 @@ def test_post_duplicate_email(client):
     )
 
     assert response2.status_code == 409
-
-import re
 
 @pytest.mark.asyncio
 async def test_account_activation_from_email(client, db_session, mailpit):

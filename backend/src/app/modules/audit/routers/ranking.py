@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from sqlmodel import SQLModel
 from src.app.deps.dbs import db_session
-from src.app.deps.users import AdminUser, CurrentUser
+from src.app.deps.users import AdminUser, WorkerUser
 from src.app.modules.audit.models.QualityMetric import QualityMetric, QualityMetricRead
 from src.app.modules.audit.services.ranking_service import (
     fetch_ranking,
@@ -23,7 +23,7 @@ class RankingEntry(SQLModel):
 
 
 @router.get("/me", response_model=QualityMetricRead)
-async def get_my_ranking(session: db_session, user: CurrentUser):
+async def get_my_ranking(session: db_session, user: WorkerUser):
     return await fetch_user_ranking(session, user.user_id)
 
 

@@ -2,12 +2,16 @@ import { api } from "@/api/axiosClient";
 
 export type Campaign = {
   id: string;
-  client_id: string;
+  requester_id: string;
   title: string;
   description: string;
   locked_budget: string;
   acceptance_strategy: "auto_accept" | "auditor_required";
-  status: "draft" | "active" | "paused" | "finished";
+  status: "draft" | "active" | "pausing" | "paused" | "finished";
+  pause_requested_at: string | null;
+  paused_at: string | null;
+  pause_pending_assignments: number;
+  pause_estimated_at: string | null;
 };
 
 export type CampaignAuditor = {
@@ -50,6 +54,29 @@ export async function getWorkerCampaignView(campaignId: string): Promise<WorkerC
 export async function activateCampaign(campaignId: string): Promise<Campaign> {
   const response = await api.patch<Campaign>(`/api/campaigns/${campaignId}/activate`);
   return response.data;
+}
+
+export async function pauseCampaign(campaignId: string): Promise<Campaign> {
+  return (await api.patch<Campaign>(`/api/campaigns/${campaignId}/pause`)).data;
+}
+
+export async function resumeCampaign(campaignId: string): Promise<Campaign> {
+  return (await api.patch<Campaign>(`/api/campaigns/${campaignId}/resume`)).data;
+}
+
+export async function updateCampaign(
+  campaignId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    acceptance_strategy?: Campaign["acceptance_strategy"];
+  },
+): Promise<Campaign> {
+  return (await api.patch<Campaign>(`/api/campaigns/${campaignId}`, payload)).data;
+}
+
+export async function deleteCampaign(campaignId: string): Promise<void> {
+  await api.delete(`/api/campaigns/${campaignId}`);
 }
 
 export async function getCampaignAuditors(campaignId: string): Promise<CampaignAuditor[]> {

@@ -28,6 +28,7 @@ from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentRespon
 from src.app.modules.tasks.models.FileUpload import FileUploadSession
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
+    OPEN_ASSIGNMENT_STATUSES,
     TaskAssignment,
     TaskAssignmentStatus,
 )
@@ -40,18 +41,11 @@ FINAL_ASSIGNMENT_STATUSES = {
     TaskAssignmentStatus.REJECTED,
     TaskAssignmentStatus.EXPIRED,
 }
-OPEN_ASSIGNMENT_STATUSES = {
-    TaskAssignmentStatus.RESERVED,
-    TaskAssignmentStatus.SUBMITTED,
-    TaskAssignmentStatus.REJECTED_PENDING,
-    TaskAssignmentStatus.DISPUTED,
-}
-
-
 async def finish_fully_accepted_campaigns(session: AsyncSession, now: datetime) -> int:
     campaign_result = await session.exec(
         select(Campaign).where(
-            Campaign.status.in_((CampaignStatus.ACTIVE, CampaignStatus.PAUSED))
+            Campaign.status == CampaignStatus.ACTIVE,
+            Campaign.pause_requested_at.is_(None),
         )
     )
     finished_count = 0

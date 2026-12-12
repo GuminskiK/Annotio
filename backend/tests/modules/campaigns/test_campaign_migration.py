@@ -31,7 +31,7 @@ def test_campaign_auditor_migration_handles_preexisting_table(monkeypatch, table
         "campaign",
         metadata,
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("client_id", sa.Uuid(), sa.ForeignKey("user.id")),
+        sa.Column("requester_id", sa.Uuid(), sa.ForeignKey("user.id")),
     )
     campaign_auditor = sa.Table(
         "campaignauditor",

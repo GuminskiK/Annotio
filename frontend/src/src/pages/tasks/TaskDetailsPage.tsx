@@ -1,6 +1,18 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { exportTaskResults, getTask, getTaskStats, type Task, type TaskStats } from "@/api/tasks";
+import {
+  deleteTask,
+  exportTaskResults,
+  getTask,
+  getTaskStats,
+  updateTask,
+  type Task,
+  type TaskAnswerType,
+  type TaskContentType,
+  type TaskStats,
+} from "@/api/tasks";
+import { getCampaign, type Campaign } from "@/api/campaigns";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { downloadJson } from "@/lib/downloadJson";
@@ -12,10 +24,24 @@ export default function TaskDetailsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [task, setTask] = useState<Task | null>(null);
+  const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [stats, setStats] = useState<TaskStats | null>(null);
+  const [editForm, setEditForm] = useState({
+    reward: "",
+    time_limit_minutes: "",
+    required_assignments: "",
+    max_assignments_per_worker: "",
+    unlimited_worker_assignments: false,
+    task_content_type: "text" as TaskContentType,
+    task_answer_type: "text" as TaskAnswerType,
+    data_json: "",
+  });
+  const [editPending, setEditPending] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const isOwner = task?.owner_id === user?.id;
+  const isEditable = campaign?.status === "draft" || campaign?.status === "paused";
   const taskCompleted = stats !== null && stats.accepted_assignments >= stats.required_assignments;
 
   const handleTaskExport = async () => {
@@ -28,12 +54,84 @@ export default function TaskDetailsPage() {
     }
   };
 
+  const handleTaskUpdate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!task) return;
+    let dataJson: Task["data_json"];
+    try {
+      const parsed: unknown = JSON.parse(editForm.data_json);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Task data must be a JSON object.");
+      }
+      dataJson = parsed as Task["data_json"];
+    } catch (requestError) {
+      toast.error(
+        requestError instanceof Error
+          ? requestError.message
+          : "Task data must be valid JSON.",
+      );
+      return;
+    }
+
+    setEditPending(true);
+    try {
+      const updated = await updateTask(task.id, {
+        data_json: dataJson,
+        reward: editForm.reward,
+        time_limit_minutes: Number(editForm.time_limit_minutes),
+        required_assignments: Number(editForm.required_assignments),
+        max_assignments_per_worker: editForm.unlimited_worker_assignments
+          ? null
+          : Number(editForm.max_assignments_per_worker),
+        task_content_type: editForm.task_content_type,
+        task_answer_type: editForm.task_answer_type,
+      });
+      setTask(updated);
+      setEditForm((current) => ({ ...current, data_json: JSON.stringify(updated.data_json, null, 2) }));
+      toast.success("Task updated.");
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not update the task.");
+    } finally {
+      setEditPending(false);
+    }
+  };
+
+  const handleTaskDelete = async () => {
+    if (!task || !window.confirm("Delete this task? Assignment history will be retained.")) {
+      return;
+    }
+    setDeletePending(true);
+    try {
+      await deleteTask(task.id);
+      toast.success("The task was deleted.");
+      navigate(`/campaigns/${task.campaign_id}`);
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not delete the task.");
+      setDeletePending(false);
+    }
+  };
+
   useEffect(() => {
     if (!taskId) return;
     getTask(taskId)
-      .then((taskData) => {
+      .then(async (taskData) => {
         setTask(taskData);
-        return getTaskStats(taskId).catch(() => null);
+        setEditForm({
+          reward: taskData.reward,
+          time_limit_minutes: String(taskData.time_limit_minutes),
+          required_assignments: String(taskData.required_assignments),
+          max_assignments_per_worker: String(taskData.max_assignments_per_worker ?? 1),
+          unlimited_worker_assignments: taskData.max_assignments_per_worker === null,
+          task_content_type: taskData.task_content_type,
+          task_answer_type: taskData.task_answer_type,
+          data_json: JSON.stringify(taskData.data_json, null, 2),
+        });
+        const [campaignData, taskStats] = await Promise.all([
+          getCampaign(taskData.campaign_id),
+          getTaskStats(taskId).catch(() => null),
+        ]);
+        setCampaign(campaignData);
+        return taskStats;
       })
       .then(setStats)
       .catch(() => setError("Could not load the task."))
@@ -85,6 +183,170 @@ export default function TaskDetailsPage() {
           )}
         </CardContent>
       </Card>
+      {isOwner && isEditable && (
+        <Card>
+          <CardHeader><CardTitle className="text-xl">Edit task</CardTitle></CardHeader>
+          <CardContent>
+            <form className="space-y-4" onSubmit={(event) => void handleTaskUpdate(event)}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1 text-sm">
+                  <span>Reward per submission</span>
+                  <input
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={editForm.reward}
+                    onChange={(event) =>
+                      setEditForm((current) => ({ ...current, reward: event.target.value }))
+                    }
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span>Time limit (minutes)</span>
+                  <input
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    type="number"
+                    min="1"
+                    required
+                    value={editForm.time_limit_minutes}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        time_limit_minutes: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span>Required submissions</span>
+                  <input
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    type="number"
+                    min="1"
+                    required
+                    value={editForm.required_assignments}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        required_assignments: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span>Submissions per person</span>
+                  <input
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    type="number"
+                    min="1"
+                    required={!editForm.unlimited_worker_assignments}
+                    disabled={editForm.unlimited_worker_assignments}
+                    value={editForm.max_assignments_per_worker}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        max_assignments_per_worker: event.target.value,
+                      }))
+                    }
+                  />
+                  <span className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      checked={editForm.unlimited_worker_assignments}
+                      onChange={(event) =>
+                        setEditForm((current) => ({
+                          ...current,
+                          unlimited_worker_assignments: event.target.checked,
+                        }))
+                      }
+                    />
+                    Unlimited
+                  </span>
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span>Content type</span>
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    value={editForm.task_content_type}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        task_content_type: event.target.value as TaskContentType,
+                      }))
+                    }
+                  >
+                    {(["text", "image", "video", "audio", "questionnaire"] as const).map(
+                      (contentType) => (
+                        <option key={contentType} value={contentType}>
+                          {contentType}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label className="space-y-1 text-sm">
+                  <span>Response type</span>
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-3"
+                    value={editForm.task_answer_type}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        task_answer_type: event.target.value as TaskAnswerType,
+                      }))
+                    }
+                  >
+                    {(
+                      [
+                        "text",
+                        "single_choice",
+                        "multiple_choice",
+                        "file",
+                        "questionnaire",
+                        "annotation",
+                      ] as const
+                    ).map((answerType) => (
+                      <option key={answerType} value={answerType}>
+                        {answerType}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="block space-y-1 text-sm">
+                <span>Task data (JSON)</span>
+                <textarea
+                  className="min-h-48 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
+                  required
+                  value={editForm.data_json}
+                  onChange={(event) =>
+                    setEditForm((current) => ({ ...current, data_json: event.target.value }))
+                  }
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                If the new content type does not match uploaded files, the API rejects the update. Update the JSON
+                configuration to match the selected response type.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={editPending}>
+                  {editPending ? "Saving..." : "Save task"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={deletePending}
+                  onClick={() => void handleTaskDelete()}
+                >
+                  {deletePending ? "Deleting..." : "Delete task"}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
       <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Campaign:</span>{" "}
         <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
           {task.campaign_id}

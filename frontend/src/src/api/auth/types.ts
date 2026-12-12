@@ -1,7 +1,7 @@
 export interface User{
     id: string;
     username: string;
-  roles?: ("client" | "worker" | "auditor" | string)[];
+  roles?: ("requester" | "worker" | "auditor")[];
     is_superuser: boolean;
     is_totp_enabled: boolean;
     avatar_url?: string;

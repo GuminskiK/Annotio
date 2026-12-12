@@ -30,6 +30,12 @@ TASK_SLOT_OCCUPYING_STATUSES = (
     TaskAssignmentStatus.REJECTED_PENDING,
     TaskAssignmentStatus.DISPUTED,
 )
+OPEN_ASSIGNMENT_STATUSES = (
+    TaskAssignmentStatus.RESERVED,
+    TaskAssignmentStatus.SUBMITTED,
+    TaskAssignmentStatus.REJECTED_PENDING,
+    TaskAssignmentStatus.DISPUTED,
+)
 
 
 class TaskAssignmentBase(SQLModel):

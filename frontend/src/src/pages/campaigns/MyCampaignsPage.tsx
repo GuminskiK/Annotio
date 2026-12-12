@@ -53,7 +53,21 @@ export default function MyCampaignsPage() {
                           {campaign.description}
                         </p>
                       </td>
-                      <td className="p-4 capitalize">{campaign.status}</td>
+                      <td className="p-4 capitalize">
+                        <p>{campaign.status}</p>
+                        {campaign.status === "pausing" && (
+                          <p className="mt-1 text-xs normal-case text-muted-foreground">
+                            {campaign.pause_estimated_at
+                              ? `Expected no later than ${new Date(campaign.pause_estimated_at).toLocaleString()}.`
+                              : `${campaign.pause_pending_assignments} assignments are still being completed or reviewed.`}
+                          </p>
+                        )}
+                        {campaign.status === "paused" && campaign.paused_at && (
+                          <p className="mt-1 text-xs normal-case text-muted-foreground">
+                            Paused {new Date(campaign.paused_at).toLocaleString()}
+                          </p>
+                        )}
+                      </td>
                       <td className="p-4">{campaign.acceptance_strategy}</td>
                       <td className="p-4">{campaign.locked_budget}</td>
                       <td className="p-4">

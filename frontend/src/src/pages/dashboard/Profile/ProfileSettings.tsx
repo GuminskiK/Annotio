@@ -189,7 +189,13 @@ export default function ProfileSettings() {
     try {
       const updated = await addMyRole(role)
       updateAuthUser({ ...user, roles: updated.roles })
-      toast.success(role === "auditor" ? "Auditor role added." : "Requester role added.")
+      toast.success(
+        role === "auditor"
+          ? "Auditor role added."
+          : user.roles?.includes("auditor")
+            ? "Requester role added."
+            : "Requester and auditor roles added.",
+      )
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not add the role.")
     } finally {
@@ -203,13 +209,13 @@ export default function ProfileSettings() {
         <div>
           <h2 className="text-lg font-semibold">Account roles</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            You can add the auditor or requester role. These roles are additional and do not remove the worker role.
+            You can add the auditor or requester role. Adding requester also adds auditor; these roles do not remove worker.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
           {([
             ["auditor", "Add auditor role"],
-            ["client", "Add requester role"],
+            ["requester", "Add requester role"],
           ] as const).map(([role, label]) => {
             const hasRole = user?.roles?.includes(role) ?? false
             return (

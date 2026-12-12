@@ -89,7 +89,7 @@ async def fetch_campaign_result(session: AsyncSession, campaign_id: UUID, user_i
     campaign_result = await session.exec(
         select(Campaign).where(
             Campaign.id == campaign_id,
-            Campaign.client_id == user_id,
+            Campaign.requester_id == user_id,
         )
     )
     if campaign_result.one_or_none() is None:

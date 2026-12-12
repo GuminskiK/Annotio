@@ -18,7 +18,7 @@ import { useAuth } from "@/context/AuthContext"
 
 export default function ProfileAPIKeys(){
   const { user } = useAuth();
-  const canCreate = !user?.is_superuser && (user?.roles?.includes("client") ?? false);
+  const canCreate = !user?.is_superuser && (user?.roles?.includes("requester") ?? false);
   const [apiKeys, setApiKeys] = useState<APIKey[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   

@@ -25,6 +25,9 @@ async def test_requester_invites_auditor_and_auditor_reviews_campaign_task(
         data={"username": user.username, "password": TEST_USER_PASSWORD},
     )
     assert login_response.status_code == 200
+    csrf_response = auditor_client.get("/auth/csrf")
+    assert csrf_response.status_code == 200
+    auditor_client.headers.update({"X-CSRF-Token": csrf_response.json()["csrf_token"]})
 
     campaign_response = requester_client.post(
         "/campaigns",

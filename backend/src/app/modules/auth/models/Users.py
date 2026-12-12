@@ -35,7 +35,7 @@ def validate_password_strength(v: str) -> str:
     return v
 
 class Role (str, Enum):
-    CLIENT = "client"
+    REQUESTER = "requester"
     WORKER = "worker"
     AUDITOR = "auditor"
 
@@ -68,7 +68,7 @@ class User(UserBase, table=True):
     # consents: List["UserConsent"] = Relationship(back_populates="user")
     wallet: Optional["Wallet"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     quality_metric: Optional["QualityMetric"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
-    campaigns: list["Campaign"] = Relationship(back_populates="client")
+    campaigns: list["Campaign"] = Relationship(back_populates="requester")
     task_assignments: list["TaskAssignment"] = Relationship(back_populates="worker")
 
 class UserCreate(UserBase):

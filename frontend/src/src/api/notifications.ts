@@ -1,7 +1,7 @@
 import { api } from "./axiosClient";
 
 export type NotificationTarget = "user" | "role" | "all";
-export type NotificationRole = "client" | "worker" | "auditor";
+export type NotificationRole = "requester" | "worker" | "auditor";
 
 export interface UserNotification {
   id: string;

@@ -138,7 +138,7 @@ async def patch_user_access(
     current_user: CurrentUser,
     access: UserAccessUpdate,
 ):
-    if access.role not in (Role.CLIENT, Role.AUDITOR):
+    if access.role not in (Role.REQUESTER, Role.AUDITOR):
         raise ForbiddenException("You can only add the requester or auditor role to your own account")
     return await update_user_access(redis, session, current_user.user_id, access)
 

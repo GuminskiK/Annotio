@@ -2,7 +2,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from src.app.deps.dbs import db_session
-from src.app.deps.users import RequesterIntegrationUser
+from src.app.core.exceptions import ForbiddenException
+from src.app.deps.users import AuthenticatedIntegrationUser
+from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.FileUpload import (
     FileUploadCreate,
     FileUploadRead,
@@ -22,14 +24,23 @@ from src.app.modules.tasks.services.file_upload_service import (
 router = APIRouter(prefix="/uploads", tags=["file uploads"])
 
 
+def _require_upload_role(user: AuthenticatedIntegrationUser, purpose: str) -> None:
+    if user.is_superuser:
+        return
+    required_role = Role.REQUESTER if purpose == "task_resource" else Role.WORKER
+    if required_role not in user.roles:
+        raise ForbiddenException(f"The {required_role.value} role is required")
+
+
 @router.post("", response_model=FileUploadRead)
 async def post_upload(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     request: FileUploadCreate,
 ):
     if user.auth_method == "api_key" and request.purpose != "task_resource":
         raise HTTPException(status_code=403, detail="API keys can only upload task resources")
+    _require_upload_role(user, request.purpose)
     upload = await initiate_file_upload(session, user.user_id, request)
     uploaded_parts, file_id = await read_upload_session(session, upload)
     return FileUploadRead(
@@ -52,12 +63,13 @@ async def post_upload(
 @router.get("/{upload_id}", response_model=FileUploadRead)
 async def get_upload(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     upload_id: UUID,
 ):
     upload = await get_owned_upload_session(
         session, upload_id, user.user_id, task_resources_only=user.auth_method == "api_key"
     )
+    _require_upload_role(user, upload.purpose)
     uploaded_parts, file_id = await read_upload_session(session, upload)
     return FileUploadRead(
         id=upload.id,
@@ -79,13 +91,14 @@ async def get_upload(
 @router.post("/{upload_id}/part-urls", response_model=UploadPartUrlsRead)
 async def post_part_urls(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     upload_id: UUID,
     request: UploadPartUrlRequest,
 ):
     upload = await get_owned_upload_session(
         session, upload_id, user.user_id, task_resources_only=user.auth_method == "api_key"
     )
+    _require_upload_role(user, upload.purpose)
     if upload.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -98,22 +111,24 @@ async def post_part_urls(
 @router.post("/{upload_id}/complete", response_model=FileUploadResult)
 async def post_complete_upload(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     upload_id: UUID,
 ):
     upload = await get_owned_upload_session(
         session, upload_id, user.user_id, task_resources_only=user.auth_method == "api_key"
     )
+    _require_upload_role(user, upload.purpose)
     return await complete_file_upload(session, upload)
 
 
 @router.delete("/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_upload(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     upload_id: UUID,
 ):
     upload = await get_owned_upload_session(
         session, upload_id, user.user_id, task_resources_only=user.auth_method == "api_key"
     )
+    _require_upload_role(user, upload.purpose)
     await abort_file_upload(session, upload)

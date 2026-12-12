@@ -91,6 +91,12 @@ async def test_api_key_create_edit_and_export_own_results(
     assert edit.status_code == 200
     assert float(edit.json()["reward"]) == 1.25
 
+    requester_role = authenticated_client.patch(
+        "/users/me/access",
+        json={"role": "requester"},
+    )
+    assert requester_role.status_code == 200
+
     other_campaign = authenticated_client.post("/campaigns", json=campaign_payload())
     assert other_campaign.status_code == 201
     assert api_key_client.post(
@@ -221,7 +227,7 @@ async def test_api_key_downloads_only_completed_owned_result_files(
     await db_session.commit()
     path = f"/task_assignments/{assignment.id}/response-files/{file.id}"
     assert api_key_client.get(path, follow_redirects=False).status_code == 404
-    user.roles = [Role.WORKER, Role.CLIENT]
+    user.roles = [Role.WORKER, Role.REQUESTER]
     db_session.add(user)
     await db_session.commit()
     other_key = authenticated_client.post("/apikeys", json={"name": "other"}).json()["key"]

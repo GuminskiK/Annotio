@@ -5,6 +5,7 @@ import pytest
 from sqlmodel import select
 
 from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.utils.email_crypto import decrypt_email
 from src.app.modules.campaigns.models.Campaigns import (
     AcceptanceStrategy,
     Campaign,
@@ -26,22 +27,17 @@ from src.app.modules.tasks.models.Tasks import Task
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "campaign_status",
-    [CampaignStatus.ACTIVE, CampaignStatus.PAUSED],
-)
 async def test_campaign_is_finished_once_all_required_assignments_are_accepted(
     db_session,
     requester_user: User,
     user: User,
-    campaign_status: CampaignStatus,
 ):
     campaign = Campaign(
-        client_id=requester_user.id,
+        requester_id=requester_user.id,
         title="Complete campaign",
         description="",
         acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
-        status=campaign_status,
+        status=CampaignStatus.ACTIVE,
     )
     db_session.add(campaign)
     await db_session.commit()
@@ -88,7 +84,7 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
 ):
     now = datetime.now(timezone.utc)
     campaign = Campaign(
-        client_id=requester_user.id,
+        requester_id=requester_user.id,
         title="Expired campaign",
         description="",
         acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
@@ -184,6 +180,6 @@ async def test_due_account_anonymization_revokes_sessions_and_detaches_access_lo
     assert user.is_blocked
     assert user.roles == []
     assert user.username.startswith("deleted_")
-    assert user.email.endswith("@anonymized.invalid")
+    assert decrypt_email(user.email).endswith("@anonymized.invalid")
     assert access_log.user_id is None
     assert await fake_redis.get(f"session:{session_id}") is None

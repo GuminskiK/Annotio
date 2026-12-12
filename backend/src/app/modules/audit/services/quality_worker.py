@@ -6,6 +6,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_deps
+from src.app.modules.campaigns.services.campaign_service import (
+    advance_requested_campaign_pauses,
+)
 from src.app.modules.audit.services.quality_metric_service import (
     block_users_if_rejection_rate_too_high,
     update_quality_metric_for_assignment,
@@ -117,6 +120,7 @@ async def run_quality_worker_once() -> None:
         await expire_reserved_assignments(session, now)
         await finalize_rejected_assignments(session, now)
         await auto_accept_submissions(session, now)
+        await advance_requested_campaign_pauses(session, now)
         await block_users_if_rejection_rate_too_high(session, db_deps.get_redis())
 
 

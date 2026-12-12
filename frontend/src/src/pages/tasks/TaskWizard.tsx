@@ -216,7 +216,14 @@ export default function TaskWizard() {
 
   useEffect(() => {
     getMyCampaigns()
-      .then(setCampaigns)
+      .then((items) =>
+        setCampaigns(
+          items.filter(
+            (campaign) =>
+              campaign.status === "draft" || campaign.status === "paused",
+          ),
+        ),
+      )
       .catch(() => setError("Could not load campaigns."));
   }, []);
 

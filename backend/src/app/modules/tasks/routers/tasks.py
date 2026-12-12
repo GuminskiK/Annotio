@@ -4,7 +4,12 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser, RequesterIntegrationUser
+from src.app.deps.users import (
+    CurrentUser,
+    RequesterIntegrationUser,
+    RequesterUser,
+    WorkerUser,
+)
 from src.app.modules.tasks.models.Tasks import (
     TaskAnswerType,
     TaskBulkCreate,
@@ -43,7 +48,7 @@ async def post_bulk_tasks(
 @router.get("", response_model=TaskPage)
 async def get_tasks(
     session: db_session,
-    user: CurrentUser,
+    user: WorkerUser,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     reward_min: Decimal | None = None,
@@ -78,13 +83,13 @@ async def get_tasks(
     )
 
 @router.get("/users/{user_id}", response_model=list[TaskRead])
-async def get_tasks_by_user_id(session: db_session, user: CurrentUser, user_id: UUID):
+async def get_tasks_by_user_id(session: db_session, user: RequesterUser, user_id: UUID):
     if user.user_id != user_id and not user.is_superuser:
         raise ForbiddenException("You can only view your own tasks")
     return await fetch_user_tasks(session, user_id)
 
 @router.get("/mine", response_model=list[TaskRead])
-async def get_my_tasks(session: db_session, user: CurrentUser):
+async def get_my_tasks(session: db_session, user: RequesterUser):
     return await fetch_user_tasks(session, user.user_id)
 
 
@@ -97,5 +102,5 @@ async def patch_task(session: db_session, user: RequesterIntegrationUser, task_i
     return await update_task(session, update, task_id, user.user_id)
 
 @router.delete("/{task_id}", status_code=204)
-async def remove_task(session: db_session, user: CurrentUser, task_id: UUID):
+async def remove_task(session: db_session, user: RequesterUser, task_id: UUID):
     return await delete_task(session, task_id, user.user_id)

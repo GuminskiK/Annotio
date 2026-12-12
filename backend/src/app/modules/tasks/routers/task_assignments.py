@@ -6,7 +6,12 @@ from sqlmodel import select
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
-from src.app.deps.users import CurrentUser, RequesterIntegrationUser
+from src.app.deps.users import (
+    AuthenticatedIntegrationUser,
+    AuditorUser,
+    CurrentUser,
+    WorkerUser,
+)
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
@@ -47,24 +52,22 @@ from src.app.modules.tasks.services.task_assignment_service import (
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
 
 @router.get("/mine", response_model=list[AssignmentHistoryRead])
-async def get_my_assignments(session: db_session, user: CurrentUser):
+async def get_my_assignments(session: db_session, user: WorkerUser):
     return await fetch_my_assignment_history(session, user.user_id)
 
 
 @router.get("/mine/stats", response_model=AssignmentStats)
-async def get_my_assignment_stats(session: db_session, user: CurrentUser):
+async def get_my_assignment_stats(session: db_session, user: WorkerUser):
     return await fetch_my_assignment_stats(session, user.user_id)
 
 
 @router.get("/review-queue", response_model=list[AuditorReviewQueueItem])
-async def get_auditor_review_queue(session: db_session, user: CurrentUser):
-    if not user.is_superuser and Role.AUDITOR not in user.roles:
-        raise ForbiddenException("The auditor role is required to view the review queue")
+async def get_auditor_review_queue(session: db_session, user: AuditorUser):
     return await fetch_auditor_review_queue(session, user.user_id)
 
 
 @router.get("/users/{user_id}", response_model=list[TaskAssignmentSafeRead])
-async def get_task_assignments(session: db_session, user: CurrentUser, user_id: UUID):
+async def get_task_assignments(session: db_session, user: WorkerUser, user_id: UUID):
     if user.user_id != user_id and not user.is_superuser:
         raise ForbiddenException("You can only view your own assignments")
     return await fetch_user_task_assignments(session, user_id)
@@ -72,6 +75,12 @@ async def get_task_assignments(session: db_session, user: CurrentUser, user_id: 
 @router.get("/{task_assignment_id}", response_model=TaskAssignmentSafeRead)
 async def get_task_assignment(session: db_session, user: CurrentUser, task_assignment_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, task_assignment_id)
+    if (
+        assignment.worker_id == user.user_id
+        and not user.is_superuser
+        and Role.WORKER not in user.roles
+    ):
+        raise ForbiddenException("The worker role is required to access this assignment")
     if assignment.worker_id != user.user_id and not await can_review_assignment(
         session,
         assignment,
@@ -85,13 +94,19 @@ async def get_task_assignment(session: db_session, user: CurrentUser, task_assig
 
 
 @router.post("/reserve", response_model=TaskAssignmentRead, status_code=201)
-async def post_reserve_task(session: db_session, user: CurrentUser, request: TaskReserveRequest):
+async def post_reserve_task(session: db_session, user: WorkerUser, request: TaskReserveRequest):
     return await reserve_task(session, request.task_id, user.user_id)
 
 
 @router.get("/{assignment_id}/view", response_model=TaskAssignmentView)
 async def get_assignment_view(session: db_session, user: CurrentUser, assignment_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if (
+        assignment.worker_id == user.user_id
+        and not user.is_superuser
+        and Role.WORKER not in user.roles
+    ):
+        raise ForbiddenException("The worker role is required to access this assignment")
     if assignment.worker_id != user.user_id and not await can_review_assignment(
         session,
         assignment,
@@ -107,6 +122,12 @@ async def get_assignment_view(session: db_session, user: CurrentUser, assignment
 @router.get("/{assignment_id}/files/{resource_id}")
 async def get_assignment_file(session: db_session, user: CurrentUser, assignment_id: UUID, resource_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if (
+        assignment.worker_id == user.user_id
+        and not user.is_superuser
+        and Role.WORKER not in user.roles
+    ):
+        raise ForbiddenException("The worker role is required to access this assignment")
     if assignment.worker_id != user.user_id and not await can_review_assignment(
         session,
         assignment,
@@ -136,7 +157,7 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
 @router.get("/{assignment_id}/response-files/{file_id}")
 async def get_assignment_response_file(
     session: db_session,
-    user: RequesterIntegrationUser,
+    user: AuthenticatedIntegrationUser,
     assignment_id: UUID,
     file_id: UUID,
 ):
@@ -145,7 +166,10 @@ async def get_assignment_response_file(
         if assignment.task_id is None or assignment.status != TaskAssignmentStatus.ACCEPTED:
             raise HTTPException(status_code=404, detail="Result file not found")
         await fetch_task_result(session, assignment.task_id, user.user_id)
-    elif assignment.worker_id != user.user_id and not await can_review_assignment(
+    elif assignment.worker_id == user.user_id:
+        if not user.is_superuser and Role.WORKER not in user.roles:
+            raise ForbiddenException("The worker role is required to access this assignment")
+    elif not await can_review_assignment(
         session,
         assignment,
         user.user_id,
@@ -176,11 +200,11 @@ async def get_assignment_response_file(
     )
 
 @router.post("/{token}", response_model=TaskAssignmentRead)
-async def post_fetch_task_assignment_by_token(session: db_session, token: str, user: CurrentUser):
+async def post_fetch_task_assignment_by_token(session: db_session, token: str, user: WorkerUser):
     return await fetch_task_assignment_by_token(session, token, user.user_id)
 
 @router.post("/submit/{token}", response_model=TaskAssignmentRead)
-async def post_submit_task_assignment(session: db_session, token: str, result_data_json: dict, user: CurrentUser):
+async def post_submit_task_assignment(session: db_session, token: str, result_data_json: dict, user: WorkerUser):
     return await submit_task_assignment(session, token, user.user_id, result_data_json)
 
 
@@ -203,7 +227,7 @@ async def post_reject_task_assignment(session: db_session, assignment_id: UUID, 
 async def post_dispute_rejection(
     session: db_session,
     assignment_id: UUID,
-    user: CurrentUser,
+    user: WorkerUser,
     worker_reason: str = Body(..., embed=True),
 ):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)

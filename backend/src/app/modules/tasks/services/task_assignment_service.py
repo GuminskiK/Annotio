@@ -13,6 +13,7 @@ from src.app.core.exceptions import (
     TaskNotFoundException,
 )
 from src.app.core.logger import get_logger
+from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.AssignmentResponseFile import (
     AssignmentResponseFile,
     AssignmentResponseFileRead,
@@ -46,7 +47,25 @@ async def reserve_task(
     task_id: UUID,
     worker_id: UUID,
 ) -> TaskAssignment:
-    
+    campaign_result = await session.exec(
+        select(Campaign)
+        .join(Task, Task.campaign_id == Campaign.id)
+        .where(Task.id == task_id)
+        .with_for_update()
+    )
+    campaign = campaign_result.one_or_none()
+    if (
+        campaign is None
+        or campaign.status != CampaignStatus.ACTIVE
+        or campaign.pause_requested_at is not None
+    ):
+        logger.warning(
+            "task_reservation_failed_campaign_not_active",
+            task_id=str(task_id),
+            worker_id=str(worker_id),
+        )
+        raise TaskNotFoundException()
+
     task_result = await session.exec(
         select(Task)
         .where(Task.id == task_id)
