@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   deleteTask,
+  deactivateTask,
   exportTaskResults,
   getTask,
   getTaskStats,
@@ -41,7 +42,9 @@ export default function TaskDetailsPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const isOwner = task?.owner_id === user?.id;
-  const isEditable = campaign?.status === "draft" || campaign?.status === "paused";
+  const isEditable = campaign?.status === "draft";
+  const canCreateCopy =
+    campaign?.status === "draft" || campaign?.status === "paused";
   const taskCompleted = stats !== null && stats.accepted_assignments >= stats.required_assignments;
 
   const handleTaskExport = async () => {
@@ -97,7 +100,7 @@ export default function TaskDetailsPage() {
   };
 
   const handleTaskDelete = async () => {
-    if (!task || !window.confirm("Delete this task? Assignment history will be retained.")) {
+    if (!task || !window.confirm("Permanently delete this draft task?")) {
       return;
     }
     setDeletePending(true);
@@ -109,6 +112,33 @@ export default function TaskDetailsPage() {
       toast.error(requestError.response?.data?.detail || "Could not delete the task.");
       setDeletePending(false);
     }
+  };
+
+  const handleTaskDeactivate = async () => {
+    if (
+      !task ||
+      !window.confirm(
+        "End this task? It will stop receiving new reservations. Existing assignments can still finish.",
+      )
+    ) {
+      return;
+    }
+    setDeletePending(true);
+    try {
+      setTask(await deactivateTask(task.id));
+      toast.success("The task is no longer available for new reservations.");
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not end the task.");
+    } finally {
+      setDeletePending(false);
+    }
+  };
+
+  const handleTaskCopy = () => {
+    if (!task || !campaign) return;
+    navigate(
+      `/tasks/new?campaign_id=${campaign.id}&source_task_id=${task.id}`,
+    );
   };
 
   useEffect(() => {
@@ -152,6 +182,7 @@ export default function TaskDetailsPage() {
           <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Per-user limit: {task.max_assignments_per_worker ?? "Unlimited"}</span> 
           <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Content type: {task.task_content_type}</span> 
           <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Response type: {task.task_answer_type}</span>
+          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Availability: {task.active ? "Active" : "Ended"}</span>
           
           {Array.isArray(task.data_json.options) && task.data_json.options.length > 0 && (
             <div className="sm:col-span-2">
@@ -330,20 +361,51 @@ export default function TaskDetailsPage() {
                 If the new content type does not match uploaded files, the API rejects the update. Update the JSON
                 configuration to match the selected response type.
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={editPending}>
-                  {editPending ? "Saving..." : "Save task"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={deletePending}
-                  onClick={() => void handleTaskDelete()}
-                >
-                  {deletePending ? "Deleting..." : "Delete task"}
-                </Button>
-              </div>
+              <Button type="submit" disabled={editPending}>
+                {editPending ? "Saving..." : "Save task"}
+              </Button>
             </form>
+          </CardContent>
+        </Card>
+      )}
+      {isOwner && (
+        <Card>
+          <CardContent className="flex flex-wrap gap-2 p-4">
+            {canCreateCopy && (
+              <Button variant="outline" onClick={handleTaskCopy}>
+                Create a copy
+              </Button>
+            )}
+            {isEditable && (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deletePending}
+                onClick={() => void handleTaskDelete()}
+              >
+                {deletePending ? "Deleting..." : "Delete draft task"}
+              </Button>
+            )}
+            {campaign?.status === "paused" && task.active && (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deletePending}
+                onClick={() => void handleTaskDeactivate()}
+              >
+                {deletePending ? "Ending..." : "End task"}
+              </Button>
+            )}
+            {campaign?.status === "paused" && !task.active && (
+              <span className="self-center text-sm text-muted-foreground">
+                This task is ended and cannot receive new reservations.
+              </span>
+            )}
+            {campaign?.status === "active" && (
+              <span className="self-center text-sm text-muted-foreground">
+                Pause the campaign before ending this task or creating a copy.
+              </span>
+            )}
           </CardContent>
         </Card>
       )}

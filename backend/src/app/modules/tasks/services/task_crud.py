@@ -178,15 +178,59 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
     if campaign.status not in {CampaignStatus.DRAFT, CampaignStatus.PAUSED}:
         raise CampaignNotDraft()
 
+    source_resources: list[ResourceFile] = []
+    if task.source_task_id is not None:
+        source_result = await session.exec(
+            select(Task)
+            .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+            .where(
+                Task.id == task.source_task_id,
+                Task.owner_id == owner_id,
+                Campaign.requester_id == owner_id,
+            )
+            .with_for_update()
+        )
+        source_task = source_result.one_or_none()
+        if source_task is None:
+            raise TaskNotFoundException()
+        resources_result = await session.exec(
+            select(ResourceFile).where(ResourceFile.task_id == source_task.id)
+        )
+        source_resources = list(resources_result.all())
+        if any(
+            not _task_resource_type_matches(
+                task.task_content_type,
+                resource.content_type or "",
+            )
+            for resource in source_resources
+        ):
+            raise BadRequestException(
+                "The source task contains files incompatible with the new task type"
+            )
+
     if task.reward is not None and task.reward < settings.MIN_REWARD_AMOUNT:
         raise RewardTooLowException()
     if task.time_limit_minutes is not None and task.time_limit_minutes < settings.MIN_TASK_TIME_LIMIT_MINUTES:
         raise TimeLimitTooShortException()
     
-    data = task.model_dump(exclude={"owner_id"})
+    data = task.model_dump(exclude={"owner_id", "source_task_id"})
     db_task = Task(**data)
     db_task.owner_id = owner_id
     session.add(db_task)
+    await session.flush()
+    session.add_all(
+        [
+            ResourceFile(
+                task_id=db_task.id,
+                storage_path=resource.storage_path,
+                original_name=resource.original_name,
+                content_type=resource.content_type,
+                size_bytes=resource.size_bytes,
+                retention_period=resource.retention_period,
+            )
+            for resource in source_resources
+        ]
+    )
     await session.commit()
     await session.refresh(db_task)
     logger.info(
@@ -207,6 +251,8 @@ async def create_bulk_tasks(
     owner_id: UUID,
 ) -> list[Task]:
     _validate_task_definition(task)
+    if task.source_task_id is not None:
+        raise BadRequestException("Bulk task creation cannot clone a source task")
     if task.task_content_type == TaskContentType.TEXT:
         raise BadRequestException("Bulk tasks require image, audio, or video content")
     if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
@@ -305,6 +351,7 @@ async def list_tasks(
                 [
                     Campaign.status == CampaignStatus.ACTIVE,
                     Campaign.pause_requested_at.is_(None),
+                    Task.active.is_(True),
                 ]
             )
         else:
@@ -314,6 +361,7 @@ async def list_tasks(
                     (
                         (Campaign.status == CampaignStatus.ACTIVE)
                         & Campaign.pause_requested_at.is_(None)
+                        & Task.active.is_(True)
                     ),
                 )
             )
@@ -322,6 +370,7 @@ async def list_tasks(
             [
                 Campaign.status == CampaignStatus.ACTIVE,
                 Campaign.pause_requested_at.is_(None),
+                Task.active.is_(True),
                 (
                     select(func.count())
                     .select_from(TaskAssignment)
@@ -341,28 +390,41 @@ async def list_tasks(
             ]
         )
         if viewer_id is not None:
+            filters.append(col(Task.owner_id) != viewer_id)
             worker_assignment_count = (
                 select(func.count())
                 .select_from(TaskAssignment)
                 .where(
                     col(TaskAssignment.task_id) == col(Task.id),
-                    TaskAssignment.worker_id == viewer_id,
-                    TaskAssignment.status != TaskAssignmentStatus.EXPIRED,
+                    col(TaskAssignment.worker_id) == viewer_id,
+                    col(TaskAssignment.status) != TaskAssignmentStatus.EXPIRED,
                     or_(
-                        TaskAssignment.status != TaskAssignmentStatus.RESERVED,
-                        TaskAssignment.expires_at > func.now(),
+                        col(TaskAssignment.status) != TaskAssignmentStatus.RESERVED,
+                        col(TaskAssignment.expires_at) > func.now(),
                     ),
+                )
+                .correlate(Task)
+                .scalar_subquery()
+            )
+            worker_reserved_count = (
+                select(func.count())
+                .select_from(TaskAssignment)
+                .where(
+                    col(TaskAssignment.task_id) == col(Task.id),
+                    col(TaskAssignment.worker_id) == viewer_id,
+                    col(TaskAssignment.status) == TaskAssignmentStatus.RESERVED,
+                    col(TaskAssignment.expires_at) > func.now(),
                 )
                 .correlate(Task)
                 .scalar_subquery()
             )
             filters.append(
                 or_(
-                    Task.owner_id == viewer_id,
-                    Task.max_assignments_per_worker.is_(None),
-                    worker_assignment_count < Task.max_assignments_per_worker,
+                    col(Task.max_assignments_per_worker).is_(None),
+                    worker_assignment_count < col(Task.max_assignments_per_worker),
                 )
             )
+            filters.append(worker_reserved_count == 0)
 
     count_query = (
         select(func.count())
@@ -420,7 +482,7 @@ async def update_task(session: AsyncSession, task_update: TaskUpdate, task_id: U
         logger.warning("task_update_failed_not_found", task_id=str(task_id), owner_id=str(owner_id))
         raise TaskNotFoundException()
     db_task, campaign_status = task_row
-    if campaign_status not in {CampaignStatus.DRAFT, CampaignStatus.PAUSED}:
+    if campaign_status != CampaignStatus.DRAFT:
         raise CampaignNotDraft()
 
     update_data = task_update.model_dump(exclude_unset=True)
@@ -531,8 +593,7 @@ async def delete_task_and_preserve_assignment_history(
         select(ResourceFile).where(ResourceFile.task_id == task.id)
     )
     for resource in resources_result.all():
-        await object_storage.delete(resource.storage_path)
-        await session.delete(resource)
+        await delete_resource_file_preserving_shared_storage(session, resource)
 
     await session.delete(task)
 
@@ -554,10 +615,70 @@ async def delete_task(session: AsyncSession, task_id: UUID, owner_id: UUID):
         raise TaskNotFoundException()
 
     db_task, campaign_status = task_row
-    if campaign_status not in {CampaignStatus.DRAFT, CampaignStatus.PAUSED}:
+    if campaign_status != CampaignStatus.DRAFT:
         raise CampaignNotDraft()
 
     await delete_task_and_preserve_assignment_history(session, db_task)
     await session.commit()
     logger.info("task_deleted", task_id=str(task_id), owner_id=str(owner_id))
+
+
+async def delete_resource_file_preserving_shared_storage(
+    session: AsyncSession,
+    resource: ResourceFile,
+) -> None:
+    storage_path = resource.storage_path
+    await session.delete(resource)
+    await session.flush()
+    references_result = await session.exec(
+        select(func.count())
+        .select_from(ResourceFile)
+        .where(ResourceFile.storage_path == storage_path)
+    )
+    if references_result.one() == 0:
+        await object_storage.delete(storage_path)
+
+
+async def deactivate_task(
+    session: AsyncSession,
+    task_id: UUID,
+    owner_id: UUID,
+) -> Task:
+    result = await session.exec(
+        select(Task, col(Campaign.status))
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+        .where(
+            Task.id == task_id,
+            Task.owner_id == owner_id,
+            Campaign.requester_id == owner_id,
+        )
+        .with_for_update()
+    )
+    task_row = result.one_or_none()
+    if task_row is None:
+        raise TaskNotFoundException()
+    task, campaign_status = task_row
+    if campaign_status != CampaignStatus.PAUSED:
+        raise CampaignNotDraft()
+    if not task.active:
+        return task
+    task.active = False
+    session.add(task)
+    pending_uploads_result = await session.exec(
+        select(FileUploadSession).where(
+            FileUploadSession.task_id == task.id,
+            FileUploadSession.purpose == "task_resource",
+            FileUploadSession.status == "pending",
+        )
+    )
+    for upload in pending_uploads_result.all():
+        await object_storage.abort_multipart_upload(
+            upload.storage_path,
+            upload.multipart_upload_id,
+        )
+        await session.delete(upload)
+    await session.commit()
+    await session.refresh(task)
+    logger.info("task_deactivated", task_id=str(task_id), owner_id=str(owner_id))
+    return task
 

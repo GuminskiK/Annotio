@@ -18,7 +18,6 @@ from src.app.modules.audit.services.quality_worker import (
 )
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.Campaigns import (
-    AcceptanceStrategy,
     Campaign,
     CampaignStatus,
 )
@@ -42,14 +41,14 @@ async def create_active_task(
     requester: User,
     *,
     required_assignments: int = 1,
-    strategy: AcceptanceStrategy = AcceptanceStrategy.AUTO_ACCEPT,
+    auto_accept_delay_hours: int = 48,
 ) -> tuple[Campaign, Task]:
     campaign = Campaign(
         id=uuid4(),
         requester_id=requester.id,
         title="Quality test campaign",
         description="Quality worker test",
-        acceptance_strategy=strategy,
+        auto_accept_delay_hours=auto_accept_delay_hours,
         status=CampaignStatus.ACTIVE,
         locked_budget=Decimal("10.00"),
     )
@@ -137,11 +136,7 @@ async def test_dispute_has_reason_and_resolves_as_rejected(
     requester_user,
     user,
 ):
-    _, task = await create_active_task(
-        db_session,
-        requester_user,
-        strategy=AcceptanceStrategy.AUDITOR_REQUIRED,
-    )
+    _, task = await create_active_task(db_session, requester_user)
     assignment = TaskAssignment(
         task_id=task.id,
         worker_id=user.id,
@@ -252,6 +247,60 @@ async def test_auto_accept_after_configured_delay(
         )
     )
     assert len(payout_result.all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_auto_accept_waits_for_campaign_delay_and_accepts_at_zero(
+    db_session,
+    requester_user,
+    user,
+):
+    campaign, task = await create_active_task(
+        db_session,
+        requester_user,
+        auto_accept_delay_hours=6,
+    )
+    now = datetime.now(timezone.utc)
+    waits = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.SUBMITTED,
+        submitted_at=now - timedelta(hours=5),
+    )
+    immediate = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.SUBMITTED,
+        submitted_at=now,
+    )
+    legacy = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.SUBMITTED,
+        submitted_at=None,
+        reserved_at=now - timedelta(hours=7),
+    )
+    db_session.add_all([waits, immediate, legacy])
+    await db_session.commit()
+
+    await auto_accept_submissions(db_session, now)
+
+    await db_session.refresh(waits)
+    await db_session.refresh(immediate)
+    await db_session.refresh(legacy)
+    assert waits.status == TaskAssignmentStatus.SUBMITTED
+    assert immediate.status == TaskAssignmentStatus.SUBMITTED
+    assert legacy.status == TaskAssignmentStatus.ACCEPTED
+
+    campaign.auto_accept_delay_hours = 0
+    db_session.add(campaign)
+    await db_session.commit()
+    await auto_accept_submissions(db_session, now)
+
+    await db_session.refresh(waits)
+    await db_session.refresh(immediate)
+    assert waits.status == TaskAssignmentStatus.ACCEPTED
+    assert immediate.status == TaskAssignmentStatus.ACCEPTED
 
 
 @pytest.mark.asyncio

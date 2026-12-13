@@ -21,7 +21,11 @@ from src.app.modules.auth.services.session_service import (
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.modules.auth.utils.users_utils import get_blind_index
+from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
+from src.app.modules.campaigns.services.campaign_service import (
+    advance_campaign_lifecycle,
+)
 from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.Privacy import PrivacyJobRun
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
@@ -42,58 +46,7 @@ FINAL_ASSIGNMENT_STATUSES = {
     TaskAssignmentStatus.EXPIRED,
 }
 async def finish_fully_accepted_campaigns(session: AsyncSession, now: datetime) -> int:
-    campaign_result = await session.exec(
-        select(Campaign).where(
-            Campaign.status == CampaignStatus.ACTIVE,
-            Campaign.pause_requested_at.is_(None),
-        )
-    )
-    finished_count = 0
-    for campaign in campaign_result.all():
-        task_result = await session.exec(
-            select(Task).where(Task.campaign_id == campaign.id)
-        )
-        tasks = list(task_result.all())
-        if not tasks:
-            continue
-
-        task_ids = [task.id for task in tasks]
-        assignment_result = await session.exec(
-            select(TaskAssignment).where(TaskAssignment.task_id.in_(task_ids))
-        )
-        counts: dict[UUID, dict[TaskAssignmentStatus, int]] = {}
-        for assignment in assignment_result.all():
-            if assignment.task_id is not None:
-                status_counts = counts.setdefault(assignment.task_id, {})
-                status_counts[assignment.status] = status_counts.get(assignment.status, 0) + 1
-
-        is_complete = all(
-            counts.get(task.id, {}).get(TaskAssignmentStatus.ACCEPTED, 0)
-            >= task.required_assignments
-            and not any(
-                counts.get(task.id, {}).get(status, 0)
-                for status in OPEN_ASSIGNMENT_STATUSES
-            )
-            for task in tasks
-        )
-        if is_complete:
-            campaign.status = CampaignStatus.FINISHED
-            campaign.completed_at = now
-            session.add(campaign)
-            finished_count += 1
-
-    legacy_finished = await session.exec(
-        select(Campaign).where(
-            Campaign.status == CampaignStatus.FINISHED,
-            Campaign.completed_at.is_(None),
-        )
-    )
-    for campaign in legacy_finished.all():
-        campaign.completed_at = now
-        session.add(campaign)
-
-    await session.commit()
-    return finished_count
+    return await advance_campaign_lifecycle(session, now)
 
 
 async def anonymize_due_accounts(
@@ -166,6 +119,7 @@ async def anonymize_due_accounts(
                 dispute.worker_reason = "[redacted]"
                 session.add(dispute)
 
+            assignment.worker_history_id = user.history_id
             if assignment.status in FINAL_ASSIGNMENT_STATUSES:
                 assignment.worker_id = None
                 assignment.result_data_json = None
@@ -183,20 +137,26 @@ async def detach_finalized_assignments_for_anonymized_users(
     session: AsyncSession,
 ) -> int:
     users_result = await session.exec(
-        select(User.id).where(User.is_anonymized.is_(True))
+        select(User.id, User.history_id).where(User.is_anonymized.is_(True))
     )
-    anonymized_user_ids = list(users_result.all())
-    if not anonymized_user_ids:
+    history_ids = dict(users_result.all())
+    if not history_ids:
         return 0
 
     assignments_result = await session.exec(
         select(TaskAssignment).where(
-            TaskAssignment.worker_id.in_(anonymized_user_ids),
+            TaskAssignment.worker_id.in_(history_ids),
             TaskAssignment.status.in_(FINAL_ASSIGNMENT_STATUSES),
         )
     )
     detached_count = 0
     for assignment in assignments_result.all():
+        worker_id = assignment.worker_id
+        if worker_id is None:
+            raise RuntimeError(
+                f"Assignment {assignment.id} lost its worker before history detachment"
+            )
+        assignment.worker_history_id = history_ids[worker_id]
         assignment.worker_id = None
         assignment.result_data_json = None
         assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
@@ -227,26 +187,69 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
             select(Task).where(Task.campaign_id == campaign.id)
         )
         tasks = list(task_result.all())
-        for task in tasks:
+        task_ids = [task.id for task in tasks]
+        assignments: list[TaskAssignment] = []
+        if task_ids:
             assignments_result = await session.exec(
-                select(TaskAssignment).where(TaskAssignment.task_id == task.id)
+                select(TaskAssignment).where(TaskAssignment.task_id.in_(task_ids))
             )
             assignments = list(assignments_result.all())
-            if any(
-                assignment.status in OPEN_ASSIGNMENT_STATUSES
-                for assignment in assignments
-            ):
-                continue
-
-            resources_result = await session.exec(
-                select(ResourceFile).where(ResourceFile.task_id == task.id)
+        if any(
+            assignment.status in OPEN_ASSIGNMENT_STATUSES
+            for assignment in assignments
+        ):
+            logger.warning(
+                "campaign_retention_skipped_open_assignments",
+                campaign_id=str(campaign.id),
             )
-            for resource in resources_result.all():
-                await object_storage.delete(resource.storage_path)
-                await session.delete(resource)
+            continue
+
+        assignment_ids = [assignment.id for assignment in assignments]
+        worker_ids = {
+            assignment.worker_id
+            for assignment in assignments
+            if assignment.worker_id is not None
+        }
+        worker_history_ids: dict[UUID, UUID] = {}
+        if worker_ids:
+            worker_history_result = await session.exec(
+                select(User.id, User.history_id).where(User.id.in_(worker_ids))
+            )
+            worker_history_ids = dict(worker_history_result.all())
+        related_file_ids = []
+        resource_result = await session.exec(
+            select(ResourceFile).where(ResourceFile.task_id.in_(task_ids))
+        ) if task_ids else None
+        resources = list(resource_result.all()) if resource_result is not None else []
+        response_files: list[AssignmentResponseFile] = []
+        if assignment_ids:
+            response_files_result = await session.exec(
+                select(AssignmentResponseFile).where(
+                    AssignmentResponseFile.assignment_id.in_(assignment_ids)
+                )
+            )
+            response_files = list(response_files_result.all())
+        related_file_ids.extend(resource.id for resource in resources)
+        related_file_ids.extend(response_file.id for response_file in response_files)
+        if related_file_ids:
+            access_logs_result = await session.exec(
+                select(AccessLog).where(AccessLog.file_id.in_(related_file_ids))
+            )
+            for access_log in access_logs_result.all():
+                await session.delete(access_log)
+
+        uploads_filters = []
+        if task_ids:
+            uploads_filters.append(FileUploadSession.task_id.in_(task_ids))
+        if assignment_ids:
+            uploads_filters.append(
+                FileUploadSession.assignment_id.in_(assignment_ids)
+            )
+        if uploads_filters:
+            from sqlalchemy import or_
 
             uploads_result = await session.exec(
-                select(FileUploadSession).where(FileUploadSession.task_id == task.id)
+                select(FileUploadSession).where(or_(*uploads_filters))
             )
             for upload in uploads_result.all():
                 if upload.status == "pending":
@@ -256,40 +259,49 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
                     )
                 await session.delete(upload)
 
-            for assignment in assignments:
-                assignment_uploads_result = await session.exec(
-                    select(FileUploadSession).where(
-                        FileUploadSession.assignment_id == assignment.id
-                    )
-                )
-                for upload in assignment_uploads_result.all():
-                    if upload.status == "pending":
-                        await object_storage.abort_multipart_upload(
-                            upload.storage_path,
-                            upload.multipart_upload_id,
-                        )
-                    await session.delete(upload)
+        for response_file in response_files:
+            await object_storage.delete(response_file.storage_path)
+            await session.delete(response_file)
 
-                response_files_result = await session.exec(
-                    select(AssignmentResponseFile).where(
-                        AssignmentResponseFile.assignment_id == assignment.id
-                    )
-                )
-                for response_file in response_files_result.all():
-                    await object_storage.delete(response_file.storage_path)
-                    await session.delete(response_file)
-                if assignment.task_title is None:
-                    assignment.task_title = str(
-                        task.data_json.get("instruction") or "Task bez tytułu"
-                    )
-                assignment.task_id = None
-                assignment.result_data_json = None
-                assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
-                session.add(assignment)
+        from src.app.modules.tasks.services.task_crud import (
+            delete_resource_file_preserving_shared_storage,
+        )
 
+        for resource in resources:
+            await delete_resource_file_preserving_shared_storage(session, resource)
+
+        for assignment in assignments:
+            if assignment.worker_history_id is None and assignment.worker_id is not None:
+                assignment.worker_history_id = worker_history_ids[
+                    assignment.worker_id
+                ]
+            assignment.worker_id = None
+            assignment.task_id = None
+            assignment.task_title = "Task removed"
+            assignment.result_data_json = None
+            assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+            session.add(assignment)
+
+            dispute_result = await session.exec(
+                select(Dispute).where(Dispute.assignment_id == assignment.id)
+            )
+            dispute = dispute_result.one_or_none()
+            if dispute is not None:
+                await session.delete(dispute)
+
+        auditor_result = await session.exec(
+            select(CampaignAuditor).where(
+                CampaignAuditor.campaign_id == campaign.id
+            )
+        )
+        for auditor_assignment in auditor_result.all():
+            await session.delete(auditor_assignment)
+
+        for task in tasks:
             await session.delete(task)
             purged_task_count += 1
-
+        await session.flush()
+        await session.delete(campaign)
         await session.commit()
     return purged_task_count
 

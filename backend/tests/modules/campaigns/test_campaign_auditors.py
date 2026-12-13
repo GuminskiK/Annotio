@@ -1,9 +1,11 @@
 from uuid import UUID
 
 import pytest
-
 from src.app.modules.auth.models.Users import Role
-from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAssignmentStatus
+from src.app.modules.tasks.models.TaskAssignments import (
+    TaskAssignment,
+    TaskAssignmentStatus,
+)
 from tests.conf_and_utils.variables_and_payloads import TEST_USER_PASSWORD, task_payload
 
 
@@ -34,7 +36,7 @@ async def test_requester_invites_auditor_and_auditor_reviews_campaign_task(
         json={
             "title": "Audited campaign",
             "description": "Campaign with an assigned auditor",
-            "acceptance_strategy": "auditor_required",
+            "auto_accept_delay_hours": 48,
             "status": "draft",
         },
     )

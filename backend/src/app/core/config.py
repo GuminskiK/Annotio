@@ -80,7 +80,8 @@ class Settings(BaseSettings):
 
     MIN_RANKING_TASK_NUMBER: int = 10
     MAX_REJECTION_RATE: float = 0.4
-    AUTO_ACCEPT_DELAY_HOURS: int = 48
+    AUTO_ACCEPT_DELAY_HOURS: int = Field(default=48, ge=0)
+    MAX_AUTO_ACCEPT_DELAY_HOURS: int = Field(default=168, ge=0)
     REJECTION_APPEAL_HOURS: int = 48
     QUALITY_WORKER_INTERVAL_SECONDS: int = 60
     TASK_RETENTION_DAYS: int = Field(default=30, ge=0)
@@ -108,6 +109,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_stripe_settings(self):
+        if self.AUTO_ACCEPT_DELAY_HOURS > self.MAX_AUTO_ACCEPT_DELAY_HOURS:
+            raise ValueError(
+                "AUTO_ACCEPT_DELAY_HOURS cannot exceed MAX_AUTO_ACCEPT_DELAY_HOURS"
+            )
         if self.EMAIL_ENCRYPTION_KEY:
             try:
                 import base64

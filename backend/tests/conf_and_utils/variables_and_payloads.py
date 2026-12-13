@@ -10,7 +10,7 @@ def campaign_payload(title: str = "Test campaign") -> dict:
     return {
         "title": title,
         "description": "Campaign used by integration tests",
-        "acceptance_strategy": "auto_accept",
+        "auto_accept_delay_hours": 48,
     }
 
 

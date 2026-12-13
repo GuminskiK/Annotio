@@ -49,6 +49,7 @@ class TaskAssignment(TaskAssignmentBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     task_id: uuid.UUID | None = Field(default=None, foreign_key="task.id", index=True)
     worker_id: uuid.UUID | None = Field(default=None, foreign_key="user.id", index=True)
+    worker_history_id: uuid.UUID | None = Field(default=None, index=True)
     task_title: str | None = Field(default=None)
     reserved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     token: str = Field(default_factory=lambda: hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest())

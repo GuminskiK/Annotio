@@ -45,6 +45,7 @@ class UserBase(SQLModel):
 
 class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory= uuid.uuid4, primary_key=True)
+    history_id: uuid.UUID = Field(default_factory=uuid.uuid4, unique=True, index=True)
     roles: list[Role] = Field(default_factory=lambda: [Role.WORKER], sa_column=Column(JSONB))
     is_activated: bool = Field(default = False)
     is_blocked: bool = Field(default=False)

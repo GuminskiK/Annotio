@@ -1,9 +1,8 @@
 from decimal import Decimal
 
 import pytest
-
 from src.app.modules.auth.models.Users import User
-from src.app.modules.campaigns.models.Campaigns import AcceptanceStrategy, Campaign
+from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -22,7 +21,7 @@ async def test_assignment_reads_are_owner_scoped_and_omit_sensitive_fields(
         requester_id=requester_user.id,
         title="Private campaign",
         description="",
-        acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        auto_accept_delay_hours=48,
     )
     db_session.add(campaign)
     await db_session.commit()

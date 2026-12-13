@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, Column
+from sqlalchemy import CheckConstraint, Column, Integer
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 from src.app.core.config import settings
@@ -33,7 +33,12 @@ class TaskBase(SQLModel):
     data_json: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSONB))
     reward: Decimal = Field(default=0, ge=settings.MIN_REWARD_AMOUNT, max_digits=10, decimal_places=2)
     required_assignments: int = Field(default=1, ge=1)
-    max_assignments_per_worker: int | None = Field(default=1, gt=0)
+    # Explicit None disables the worker limit; do not replace it with the default.
+    max_assignments_per_worker: int | None = Field(
+        default=1,
+        gt=0,
+        sa_type=Integer().evaluates_none(),
+    )
     time_limit_minutes: int = Field(default=30, ge=settings.MIN_TASK_TIME_LIMIT_MINUTES)
 
     task_content_type: TaskContentType = Field(default=TaskContentType.TEXT)
@@ -55,12 +60,14 @@ class Task(TaskBase, table=True):
         ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    active: bool = Field(default=True, index=True)
     campaign: "Campaign" = Relationship(back_populates="tasks")
     resource_files: list["ResourceFile"] = Relationship(back_populates="task")
     assignments: list["TaskAssignment"] = Relationship(back_populates="task")
 
 class TaskCreate(TaskBase):
     owner_id: uuid.UUID | None = None
+    source_task_id: uuid.UUID | None = None
 
 
 class TaskBulkCreate(TaskCreate):
@@ -69,6 +76,7 @@ class TaskBulkCreate(TaskCreate):
 
 class TaskRead(TaskBase):
     id: uuid.UUID
+    active: bool
 
 
 class TaskListItem(TaskRead):

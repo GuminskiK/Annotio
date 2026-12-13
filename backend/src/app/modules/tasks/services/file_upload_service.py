@@ -12,6 +12,7 @@ from src.app.core.config import settings
 from src.app.core.exceptions import BadRequestException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
+from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.FileUpload import (
     FileUploadCreate,
@@ -180,9 +181,29 @@ async def _validate_new_target(
     if request.purpose == "task_resource":
         if request.task_id is None or request.assignment_id is not None:
             raise BadRequestException("A task resource upload needs a task identifier")
+        campaign_result = await session.exec(
+            select(Campaign)
+            .join(Task, Task.campaign_id == Campaign.id)
+            .where(
+                Task.id == request.task_id,
+                Task.owner_id == user_id,
+            )
+            .with_for_update()
+        )
+        campaign = campaign_result.one_or_none()
+        if (
+            campaign is None
+            or campaign.status
+            not in {CampaignStatus.DRAFT, CampaignStatus.PAUSED}
+        ):
+            raise HTTPException(status_code=409, detail="Task files cannot be changed in this campaign state")
         result = await session.exec(
             select(Task)
-            .where(Task.id == request.task_id, Task.owner_id == user_id)
+            .where(
+                Task.id == request.task_id,
+                Task.owner_id == user_id,
+                Task.active.is_(True),
+            )
             .with_for_update()
         )
         task = result.one_or_none()
@@ -506,6 +527,37 @@ async def complete_file_upload(
         return await _find_completed_file(session, upload)
     if upload.status != UPLOAD_PENDING:
         raise HTTPException(status_code=409, detail="Upload session is not active")
+    if upload.purpose == "task_resource":
+        if upload.task_id is None:
+            raise HTTPException(status_code=404, detail="Upload target not found")
+        campaign_result = await session.exec(
+            select(Campaign)
+            .join(Task, Task.campaign_id == Campaign.id)
+            .where(
+                Task.id == upload.task_id,
+                Task.owner_id == upload.user_id,
+            )
+            .with_for_update()
+        )
+        campaign = campaign_result.one_or_none()
+        task_result = await session.exec(
+            select(Task).where(
+                Task.id == upload.task_id,
+                Task.owner_id == upload.user_id,
+                Task.active.is_(True),
+            )
+        )
+        task = task_result.one_or_none()
+        if (
+            campaign is None
+            or campaign.status
+            not in {CampaignStatus.DRAFT, CampaignStatus.PAUSED}
+            or task is None
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Task files cannot be changed in this campaign state",
+            )
 
     expected_part_count = math.ceil(upload.size_bytes / upload.part_size_bytes)
     try:

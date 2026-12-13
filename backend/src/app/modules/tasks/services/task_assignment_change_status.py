@@ -1,19 +1,27 @@
 from decimal import Decimal
+from uuid import UUID
 
 from sqlmodel import select
-from uuid import UUID
-from src.app.core.exceptions import TaskAssignmentNotFoundException, TaskNotFoundException
-from src.app.modules.tasks.services.task_assignment_service import change_status
 from sqlmodel.ext.asyncio.session import AsyncSession
+from src.app.core.exceptions import (
+    TaskAssignmentNotFoundException,
+    TaskNotFoundException,
+)
+from src.app.core.logger import get_logger
+from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
+from src.app.modules.audit.services.quality_metric_service import (
+    update_quality_metric_for_assignment,
+)
+from src.app.modules.campaigns.services.campaign_service import (
+    release_assignment_reserve_if_campaign_stopped,
+)
+from src.app.modules.finance.services.transaction_service import pay_the_worker
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task
-from src.app.modules.finance.services.transaction_service import pay_the_worker
-from src.app.modules.audit.services.quality_metric_service import update_quality_metric_for_assignment
-from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
-from src.app.core.logger import get_logger
+from src.app.modules.tasks.services.task_assignment_service import change_status
 
 logger = get_logger(__name__)
 
@@ -106,6 +114,11 @@ async def auditor_won_dispute(
         old_status=TaskAssignmentStatus.DISPUTED,
         new_status=TaskAssignmentStatus.REJECTED
     )
+    await release_assignment_reserve_if_campaign_stopped(
+        session,
+        assignment,
+        TaskAssignmentStatus.DISPUTED,
+    )
 
     await update_quality_metric_for_assignment(
         session,
@@ -192,12 +205,13 @@ async def pay_worker_for_task_assignment(
     
     amount = Decimal(task.reward)
 
-    await pay_the_worker(
-        session,
-        assignment.worker_id,
-        task.campaign_id,
-        amount,
-        reference_id=assignment.id,
-        commit=commit,
-    )
+    if amount > 0:
+        await pay_the_worker(
+            session,
+            assignment.worker_id,
+            task.campaign_id,
+            amount,
+            reference_id=assignment.id,
+            commit=commit,
+        )
     return assignment

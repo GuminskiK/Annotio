@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   activateCampaign,
   deleteCampaign,
+  endCampaign,
   getCampaign,
   getCampaignAuditors,
   inviteCampaignAuditor,
@@ -41,7 +42,7 @@ export default function CampaignDetailsPage() {
   const [editForm, setEditForm] = useState({
     title: "",
     description: "",
-    acceptance_strategy: "auto_accept" as Campaign["acceptance_strategy"],
+    auto_accept_delay_hours: "48",
   });
   const isOwner = campaign?.requester_id === user?.id;
   const isEditable = campaign?.status === "draft" || campaign?.status === "paused";
@@ -57,7 +58,7 @@ export default function CampaignDetailsPage() {
         setEditForm({
           title: campaignData.title,
           description: campaignData.description,
-          acceptance_strategy: campaignData.acceptance_strategy,
+          auto_accept_delay_hours: String(campaignData.auto_accept_delay_hours),
         });
         setTasks(taskPage.items);
       })
@@ -106,7 +107,12 @@ export default function CampaignDetailsPage() {
   };
 
   const handlePublish = async () => {
-    if (!campaignId) return;
+    if (
+      !campaignId ||
+      !window.confirm(
+        "Publish this campaign? It will become read-only, and the required budget will be locked.",
+      )
+    ) return;
     setPublishPending(true);
     try {
       setCampaign(await activateCampaign(campaignId));
@@ -119,20 +125,44 @@ export default function CampaignDetailsPage() {
   };
 
   const handlePause = async () => {
-    if (!campaignId) return;
+    if (
+      !campaignId ||
+      !window.confirm(
+        "Pause this campaign now? New reservations will stop immediately, but existing assignments can still finish.",
+      )
+    ) return;
     setPausePending(true);
     try {
       const updated = await pauseCampaign(campaignId);
       setCampaign(updated);
-      toast.success(
-        updated.status === "paused"
-          ? "The campaign is paused."
-          : "New reservations are blocked; existing assignments are being completed.",
-      );
+      toast.success("New reservations are stopped; existing assignments can finish.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not pause the campaign.");
     } finally {
       setPausePending(false);
+    }
+  };
+
+  const handleEndCampaign = async () => {
+    if (
+      !campaignId ||
+      !window.confirm(
+        "End this campaign? It cannot be resumed. Existing assignments will be settled before final completion.",
+      )
+    ) return;
+    setDeletePending(true);
+    try {
+      const updated = await endCampaign(campaignId);
+      setCampaign(updated);
+      toast.success(
+        updated.status === "finished"
+          ? "The campaign has ended."
+          : "The campaign is ending after its open assignments are settled.",
+      );
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not end the campaign.");
+    } finally {
+      setDeletePending(false);
     }
   };
 
@@ -154,7 +184,12 @@ export default function CampaignDetailsPage() {
     if (!campaignId) return;
     setEditPending(true);
     try {
-      setCampaign(await updateCampaign(campaignId, editForm));
+      const update = {
+        title: editForm.title,
+        description: editForm.description,
+        auto_accept_delay_hours: Number(editForm.auto_accept_delay_hours),
+      };
+      setCampaign(await updateCampaign(campaignId, update));
       toast.success("Campaign details updated.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not update the campaign.");
@@ -211,21 +246,22 @@ export default function CampaignDetailsPage() {
         </CardHeader>
         <CardContent className="grid gap-3 text-sm sm:grid-cols-3 items-center">
           <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Status: {campaign.status}</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Acceptance: {campaign.acceptance_strategy}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm">
+            Auto-approve after: {campaign.auto_accept_delay_hours} hours
+          </span>
           <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Locked budget: {campaign.locked_budget ?? "—"}</span>
-          {campaign.status === "pausing" && (
-            <p className="text-muted-foreground sm:col-span-3">
-              New reservations are blocked. Waiting for {campaign.pause_pending_assignments} existing
-              assignments to finish.{" "}
-              {campaign.pause_estimated_at
-                ? `Latest reservation is expected to expire at ${new Date(campaign.pause_estimated_at).toLocaleString()}.`
-                : "Submitted work and reviews must also be resolved; no fixed pause time is available yet."}
-            </p>
-          )}
           {campaign.status === "paused" && campaign.paused_at && (
             <p className="text-muted-foreground sm:col-span-3">
               Paused at {new Date(campaign.paused_at).toLocaleString()}.
+            {campaign.pause_pending_assignments > 0 &&
+              ` ${campaign.pause_pending_assignments} existing assignments are still being settled.`}
             </p>
+          )}
+          {campaign.status === "ending" && (
+          <p className="text-muted-foreground sm:col-span-3">
+            New reservations are permanently stopped. Waiting for{" "}
+            {campaign.ending_pending_assignments} open assignments to settle before the 30-day retention period begins.
+          </p>
           )}
         </CardContent>
       </Card>
@@ -242,20 +278,24 @@ export default function CampaignDetailsPage() {
             )}
             {campaign.status === "active" && (
               <Button variant="outline" onClick={() => void handlePause()} disabled={pausePending}>
-                {pausePending ? "Requesting pause..." : "Pause campaign"}
+                {pausePending ? "Pausing..." : "Pause campaign"}
               </Button>
             )}
             {campaign.status === "paused" && (
-              <Button onClick={() => void handleResume()} disabled={resumePending || tasks.length === 0}>
-                {resumePending ? "Resuming..." : "Resume campaign"}
-              </Button>
+              <>
+                <Button onClick={() => void handleResume()} disabled={resumePending || tasks.every((task) => !task.active)}>
+                  {resumePending ? "Resuming..." : "Resume campaign"}
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => void handleEndCampaign()}
+                  disabled={deletePending}
+                >
+                  {deletePending ? "Ending..." : "End campaign"}
+                </Button>
+              </>
             )}
-            {campaign.status === "pausing" && (
-              <span className="self-center text-sm text-muted-foreground">
-                Pause requested; existing assignments are draining.
-              </span>
-            )}
-            {isEditable && (
+            {campaign.status === "draft" && (
               <Button
                 variant="destructive"
                 onClick={() => void handleDeleteCampaign()}
@@ -303,20 +343,25 @@ export default function CampaignDetailsPage() {
                 />
               </label>
               <label className="block space-y-1 text-sm">
-                <span>Acceptance strategy</span>
-                <select
-                  className="h-9 w-full rounded-md border bg-background px-3"
-                  value={editForm.acceptance_strategy}
+                <span>Auto-approve delay (hours)</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={campaign.max_auto_accept_delay_hours}
+                  step={1}
+                  required
+                  value={editForm.auto_accept_delay_hours}
                   onChange={(event) =>
                     setEditForm((current) => ({
                       ...current,
-                      acceptance_strategy: event.target.value as Campaign["acceptance_strategy"],
+                      auto_accept_delay_hours: event.target.value,
                     }))
                   }
-                >
-                  <option value="auto_accept">Automatic after 48 hours</option>
-                  <option value="auditor_required">Auditor required</option>
-                </select>
+                />
+                <span className="text-xs text-muted-foreground">
+                  Auditors can approve or reject earlier. The maximum is{" "}
+                  {campaign.max_auto_accept_delay_hours} hours.
+                </span>
               </label>
               <Button type="submit" disabled={editPending}>
                 {editPending ? "Saving..." : "Save campaign"}
@@ -333,7 +378,7 @@ export default function CampaignDetailsPage() {
             <p className="text-sm text-muted-foreground pb-2 text-left">
               Add an existing account with the auditor role. Assigned auditors can review submissions for this campaign.
             </p>
-            {isEditable && (
+            {campaign.status === "draft" && (
               <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void handleInviteAuditor(event)}>
                 <Input
                   value={auditorUsername}
@@ -355,7 +400,7 @@ export default function CampaignDetailsPage() {
                 {auditors.map((auditor) => (
                   <li key={auditor.auditor_id} className="flex items-center justify-between gap-3 rounded-md border p-3">
                     <span>{auditor.username}</span>
-                    {isEditable && (
+                    {campaign.status === "draft" && (
                       <Button type="button" variant="outline" size="sm" onClick={() => void handleRemoveAuditor(auditor)}>
                         Remove
                       </Button>
@@ -393,6 +438,7 @@ export default function CampaignDetailsPage() {
                   <thead className="border-b text-muted-foreground">
                     <tr>
                       <th className="p-4">Task</th>
+                      <th className="p-4">Availability</th>
                       <th className="p-4">Reward</th>
                       <th className="p-4">Required submissions</th>
                       <th className="p-4">Content</th>
@@ -408,6 +454,7 @@ export default function CampaignDetailsPage() {
                             {String(task.data_json.instruction || "Untitled task")}
                           </p>
                         </td>
+                        <td className="p-4">{task.active ? "Active" : "Ended"}</td>
                         <td className="p-4">{task.reward}</td>
                         <td className="p-4">{task.required_assignments}</td>
                         <td className="p-4">{task.task_content_type}</td>

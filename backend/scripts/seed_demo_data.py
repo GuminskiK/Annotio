@@ -11,7 +11,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
-
 from src.app.core.config import settings
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_deps
@@ -22,11 +21,10 @@ from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.models.Users import Role, User, validate_password_strength
 from src.app.modules.auth.utils.auth_utils import get_password_hash
-from src.app.modules.auth.utils.users_utils import get_blind_index
 from src.app.modules.auth.utils.email_crypto import encrypt_email
+from src.app.modules.auth.utils.users_utils import get_blind_index
 from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import (
-    AcceptanceStrategy,
     Campaign,
     CampaignStatus,
 )
@@ -145,7 +143,6 @@ async def _ensure_campaign(
     title: str,
     description: str,
     requester_id: UUID,
-    strategy: AcceptanceStrategy,
     status: CampaignStatus,
     locked_budget: Decimal = Decimal(0),
     completed_at: datetime | None = None,
@@ -158,7 +155,7 @@ async def _ensure_campaign(
             title=title,
             description=description,
             requester_id=requester_id,
-            acceptance_strategy=strategy,
+            auto_accept_delay_hours=settings.AUTO_ACCEPT_DELAY_HOURS,
             status=status,
             locked_budget=locked_budget,
             completed_at=completed_at,
@@ -632,7 +629,6 @@ async def _ensure_retention_examples(
         title="Przykład retencji danych",
         description="Zakończona kampania z plikami przeznaczonymi do usunięcia przez retencję.",
         requester_id=requester.id,
-        strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.FINISHED,
         completed_at=completed_at,
     )
@@ -800,7 +796,6 @@ async def seed_demo_data(
         title="Annotio — kampania demonstracyjna",
         description="Przykładowe taski, historia wykonań, spór i kolejka audytora.",
         requester_id=requester.id,
-        strategy=AcceptanceStrategy.AUDITOR_REQUIRED,
         status=CampaignStatus.ACTIVE,
         locked_budget=total_budget,
     )
@@ -810,7 +805,6 @@ async def seed_demo_data(
         title="Szkic do publikacji",
         description="Szkic z gotowym taskiem do przetestowania publikacji.",
         requester_id=requester.id,
-        strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.DRAFT,
     )
     ranking_campaign = await _ensure_campaign(
@@ -819,7 +813,6 @@ async def seed_demo_data(
         title="Przykładowa historia rankingu",
         description="Zakończone przykładowe zadania dla trzech profili z różnymi wynikami.",
         requester_id=requester.id,
-        strategy=AcceptanceStrategy.AUTO_ACCEPT,
         status=CampaignStatus.ACTIVE,
     )
     await _ensure_ranking_history(

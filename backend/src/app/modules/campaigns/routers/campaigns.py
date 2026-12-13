@@ -1,7 +1,6 @@
 from uuid import UUID
 
 from fastapi import APIRouter
-
 from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import (
@@ -14,6 +13,7 @@ from src.app.modules.campaigns.models.CampaignAuditor import (
     CampaignAuditorRead,
 )
 from src.app.modules.campaigns.models.Campaigns import (
+    CampaignAcceptancePolicyConfig,
     CampaignCreate,
     CampaignRead,
     CampaignUpdate,
@@ -24,6 +24,8 @@ from src.app.modules.campaigns.services.campaign_service import (
     add_campaign_auditor,
     create_campaign,
     delete_campaign,
+    end_campaign,
+    fetch_campaign_acceptance_policy_config,
     fetch_campaign_auditors,
     fetch_campaign_by_id,
     fetch_user_campaigns,
@@ -95,6 +97,13 @@ async def get_worker_campaign_view(
 ):
     return await fetch_worker_campaign_view(session, campaign_id)
 
+@router.get(
+    "/policy-config",
+    response_model=CampaignAcceptancePolicyConfig,
+)
+async def get_campaign_policy_config(user: RequesterUser):
+    return fetch_campaign_acceptance_policy_config()
+
 @router.get("/{campaign_id}", response_model=CampaignRead)
 async def get_campaign(session: db_session, user: RequesterUser, campaign_id: UUID):
     return await fetch_campaign_by_id(
@@ -134,3 +143,12 @@ async def resume_campaign_route(
     campaign_id: UUID,
 ):
     return await resume_campaign(session, campaign_id, user.user_id)
+
+
+@router.patch("/{campaign_id}/end", response_model=CampaignRead)
+async def end_campaign_route(
+    session: db_session,
+    user: RequesterUser,
+    campaign_id: UUID,
+):
+    return await end_campaign(session, campaign_id, user.user_id)

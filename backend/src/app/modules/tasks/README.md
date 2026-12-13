@@ -9,9 +9,10 @@ Existing keys immediately lose access if the owner loses the requester role or
 becomes an administrator.
 
 API keys can create campaigns (`POST /api/campaigns`), create tasks
-(`POST /api/tasks`, `POST /api/tasks/bulk`) and edit tasks in owned draft or paused
-campaigns (`PATCH /api/tasks/{id}`). Task-resource uploads use the `/api/uploads`
-multipart endpoints; assignment-response uploads are not allowed.
+(`POST /api/tasks`, `POST /api/tasks/bulk`) in owned draft or paused campaigns,
+and edit tasks only while their campaign is draft (`PATCH /api/tasks/{id}`).
+Task-resource uploads use the `/api/uploads` multipart endpoints;
+assignment-response uploads are not allowed.
 
 Owners can retrieve completed results with `GET /api/export/campaign/{id}` and
 `GET /api/export/task/{id}`, and progress with the corresponding `/api/stats`
@@ -73,18 +74,43 @@ File access routes continue to authorize the user and write access logs, then
 redirect to a presigned object URL. Nginx streams S3 requests without buffering,
 so media clients can use byte-range requests for seeking and playback.
 
-Deleting a task also deletes its completed resource objects and aborts its
-pending multipart uploads. Expired incomplete uploads are aborted by the upload
-cleanup worker. Assignment records and their operational metadata remain for
-history, while task response payloads and files are removed.
+Publishing a campaign requires at least one active task, sufficient available
+funds, a resource file on each active image, video, or audio task, and no
+pending task-resource uploads anywhere in the campaign. Published campaigns and
+their tasks are read-only. Pausing immediately prevents new reservations while
+existing assignments remain available to finish; unused budget is refunded and
+the reserve for open assignments is retained.
 
-Campaigns require at least one task to publish. Active and finished campaigns
-and their tasks cannot be edited or deleted. Pausing immediately stops new
-reservations, then waits for existing assignments to close before refunding
-unused budget; resuming locks funds for the remaining required assignments.
-Tasks and campaigns can be edited or deleted while draft or paused. Apply
-schema changes with `alembic upgrade head`; Docker Compose runs migrations
-before starting the backend.
+Draft campaigns and tasks can be edited or deleted. In a paused campaign, the
+requester can edit only the campaign title and description, add tasks, upload
+files to active tasks, end tasks, or create a new task from an existing task.
+Copies keep task types, content, settings, and references to source files, but
+do not copy assignments or tokens. Ended tasks (`active=false`) are hidden from
+worker discovery and cannot receive new reservations, while their existing
+assignments can still finish. Tasks cannot be edited after publication.
+
+A submitted assignment is automatically accepted after the campaign's
+configured delay. The requester and assigned auditors may accept or reject it
+earlier; a zero-hour delay means the next quality-worker run can auto-accept it.
+The default delay is 48 hours and the configurable maximum
+(`MAX_AUTO_ACCEPT_DELAY_HOURS`) defaults to 168 hours. Changing the delay while
+paused also affects already-submitted assignments, using their original
+submission time.
+
+A paused campaign can be resumed after rechecking its tasks and pending uploads,
+and after locking funds for outstanding requirements and open assignments. In
+paused state, the requester can also change the automatic approval delay. The
+campaign reaches `finished` when its automatic or manually accepted work meets
+the completion rule. To stop it permanently, end it while paused: it enters
+`ending` until all open assignments settle, then becomes `finished`. Fully
+completed active campaigns also become `finished` automatically. After the
+configured 30-day retention
+period, task and campaign data and associated files are purged; assignment
+history remains without direct worker/task links, answer payloads, task names,
+or reusable tokens. A stable per-worker history key is retained to correlate a
+worker's anonymized assignment records. Apply schema changes with
+`alembic upgrade head`; Docker Compose runs migrations before starting the
+backend.
 
 ## Media annotations
 

@@ -73,7 +73,7 @@ async def test_requester_role_adds_auditor_and_unlocks_campaign_creation(
         json={
             "title": "Requester-owned campaign",
             "description": "Test campaign",
-            "acceptance_strategy": "auto_accept",
+            "auto_accept_delay_hours": 48,
         },
     )
     assert denied_response.status_code == 403
@@ -90,7 +90,7 @@ async def test_requester_role_adds_auditor_and_unlocks_campaign_creation(
         json={
             "title": "Requester-owned campaign",
             "description": "Test campaign",
-            "acceptance_strategy": "auto_accept",
+            "auto_accept_delay_hours": 48,
         },
     )
     assert campaign_response.status_code == 201

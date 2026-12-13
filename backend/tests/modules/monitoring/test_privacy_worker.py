@@ -3,21 +3,19 @@ from decimal import Decimal
 
 import pytest
 from sqlmodel import select
-
 from src.app.modules.auth.models.Users import User
 from src.app.modules.auth.utils.email_crypto import decrypt_email
 from src.app.modules.campaigns.models.Campaigns import (
-    AcceptanceStrategy,
     Campaign,
     CampaignStatus,
 )
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
-from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.monitoring.services.privacy_worker import (
     anonymize_due_accounts,
     finish_fully_accepted_campaigns,
     purge_due_campaign_tasks,
 )
+from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
@@ -36,7 +34,7 @@ async def test_campaign_is_finished_once_all_required_assignments_are_accepted(
         requester_id=requester_user.id,
         title="Complete campaign",
         description="",
-        acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        auto_accept_delay_hours=48,
         status=CampaignStatus.ACTIVE,
     )
     db_session.add(campaign)
@@ -87,7 +85,7 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
         requester_id=requester_user.id,
         title="Expired campaign",
         description="",
-        acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        auto_accept_delay_hours=48,
         status=CampaignStatus.FINISHED,
         completed_at=now - timedelta(days=31),
     )
@@ -137,7 +135,9 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
     assert purged_count == 1
     assert await db_session.get(Task, task.id) is None
     assert assignment.task_id is None
-    assert assignment.task_title == "Private task title"
+    assert assignment.worker_id is None
+    assert assignment.worker_history_id == user.history_id
+    assert assignment.task_title == "Task removed"
     assert assignment.result_data_json is None
     assert assignment.token != "one-time-token"
     assert (await db_session.exec(select(ResourceFile))).all() == []

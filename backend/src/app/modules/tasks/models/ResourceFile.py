@@ -32,3 +32,10 @@ class ResourceFileCreate(ResourceFileBase):
 
 class ResourceFileRead(ResourceFileBase):
     id: uuid.UUID
+
+
+class TaskResourceRead(SQLModel):
+    id: uuid.UUID
+    original_name: str
+    content_type: str | None
+    size_bytes: int | None

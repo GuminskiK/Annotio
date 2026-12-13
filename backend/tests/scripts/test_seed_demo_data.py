@@ -5,9 +5,8 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlmodel import col, select
-
 from scripts.seed_demo_data import _demo_id, seed_demo_data
+from sqlmodel import col, select
 from src.app.modules.audit.models.Dispute import Dispute
 from src.app.modules.audit.services.ranking_service import fetch_ranking
 from src.app.modules.auth.models.Users import Role, User
@@ -265,7 +264,8 @@ async def test_demo_seed_privacy_examples_are_processed_by_workers(
     assert preserved_assignment.status == TaskAssignmentStatus.ACCEPTED
     assert preserved_assignment.worker_id is None
     assert preserved_assignment.task_id is None
-    assert preserved_assignment.task_title == "Przykładowe zadanie z plikiem obrazu."
+    assert preserved_assignment.worker_history_id == deleted_user.history_id
+    assert preserved_assignment.task_title == "Task removed"
     assert preserved_assignment.result_data_json is None
     assert (await db_session.exec(select(ResourceFile))).all() == []
     assert (await db_session.exec(select(AssignmentResponseFile))).all() == []

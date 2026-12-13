@@ -27,6 +27,7 @@ export type Task = {
   id: string;
   campaign_id: string;
   campaign_title?: string;
+  active: boolean;
   owner_id: string;
   reward: string;
   time_limit_minutes: number;
@@ -102,6 +103,13 @@ type UploadResult = {
   original_name: string;
   content_type: string;
   size_bytes: number;
+};
+
+export type TaskResource = {
+  id: string;
+  original_name: string;
+  content_type: string | null;
+  size_bytes: number | null;
 };
 
 type UploadTarget =
@@ -458,6 +466,14 @@ export async function deleteTask(taskId: string): Promise<void> {
   await api.delete(`/api/tasks/${taskId}`);
 }
 
+export async function deactivateTask(taskId: string): Promise<Task> {
+  return (await api.patch<Task>(`/api/tasks/${taskId}/deactivate`)).data;
+}
+
+export async function getTaskResources(taskId: string): Promise<TaskResource[]> {
+  return (await api.get<TaskResource[]>(`/api/tasks/${taskId}/resources`)).data;
+}
+
 export async function updateTask(
   taskId: string,
   payload: {
@@ -500,13 +516,17 @@ export async function exportCampaignResults(
   return (await api.get(`/api/export/campaign/${campaignId}`)).data;
 }
 
-export async function createTask(payload: Omit<Task, "id" | "owner_id">): Promise<Task> {
+export async function createTask(
+  payload: Omit<Task, "id" | "owner_id" | "active"> & {
+    source_task_id?: string;
+  },
+): Promise<Task> {
   const response = await api.post("/api/tasks", payload);
   return response.data;
 }
 
 export async function createBulkTasks(
-  payload: Omit<Task, "id" | "owner_id"> & { file_count: number },
+  payload: Omit<Task, "id" | "owner_id" | "active"> & { file_count: number },
 ): Promise<Task[]> {
   const response = await api.post("/api/tasks/bulk", payload);
   return response.data;

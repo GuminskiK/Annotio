@@ -13,6 +13,7 @@ from src.app.core.exceptions import (
     TaskNotFoundException,
 )
 from src.app.core.logger import get_logger
+from src.app.modules.auth.models.Users import User
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.AssignmentResponseFile import (
     AssignmentResponseFile,
@@ -74,7 +75,7 @@ async def reserve_task(
 
     task = task_result.one_or_none()
 
-    if task is None:
+    if task is None or not task.active:
         logger.warning("task_reservation_failed_task_not_found", task_id=str(task_id), worker_id=str(worker_id))
         raise TaskNotFoundException()
 
@@ -143,6 +144,9 @@ async def reserve_task(
     assignment = TaskAssignment(
         task_id=task_id,
         worker_id=worker_id,
+        worker_history_id=(
+            await session.exec(select(User.history_id).where(User.id == worker_id))
+        ).one(),
         task_title=str(task.data_json.get("instruction") or "Task bez tytułu"),
         status=TaskAssignmentStatus.RESERVED,
         reserved_at=datetime.now(timezone.utc),

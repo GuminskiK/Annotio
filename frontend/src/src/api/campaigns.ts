@@ -6,18 +6,29 @@ export type Campaign = {
   title: string;
   description: string;
   locked_budget: string;
-  acceptance_strategy: "auto_accept" | "auditor_required";
-  status: "draft" | "active" | "pausing" | "paused" | "finished";
+  auto_accept_delay_hours: number;
+  max_auto_accept_delay_hours: number;
+  status: "draft" | "active" | "paused" | "ending" | "finished";
   pause_requested_at: string | null;
   paused_at: string | null;
   pause_pending_assignments: number;
   pause_estimated_at: string | null;
+  ending_pending_assignments: number;
 };
 
 export type CampaignAuditor = {
   auditor_id: string;
   username: string;
 };
+
+export type CampaignAcceptancePolicyConfig = {
+  default_auto_accept_delay_hours: number;
+  max_auto_accept_delay_hours: number;
+};
+
+export async function getCampaignAcceptancePolicyConfig(): Promise<CampaignAcceptancePolicyConfig> {
+  return (await api.get<CampaignAcceptancePolicyConfig>("/api/campaigns/policy-config")).data;
+}
 
 export type WorkerCampaignView = {
   campaign_id: string;
@@ -64,12 +75,16 @@ export async function resumeCampaign(campaignId: string): Promise<Campaign> {
   return (await api.patch<Campaign>(`/api/campaigns/${campaignId}/resume`)).data;
 }
 
+export async function endCampaign(campaignId: string): Promise<Campaign> {
+  return (await api.patch<Campaign>(`/api/campaigns/${campaignId}/end`)).data;
+}
+
 export async function updateCampaign(
   campaignId: string,
   payload: {
     title?: string;
     description?: string;
-    acceptance_strategy?: Campaign["acceptance_strategy"];
+    auto_accept_delay_hours?: number;
   },
 ): Promise<Campaign> {
   return (await api.patch<Campaign>(`/api/campaigns/${campaignId}`, payload)).data;
@@ -99,12 +114,8 @@ export async function removeCampaignAuditor(campaignId: string, auditorId: strin
 export async function createCampaign(payload: {
   title: string;
   description: string;
-  acceptance_strategy: "auto_48h" | "auditor_required";
+  auto_accept_delay_hours: number;
 }): Promise<Campaign> {
-  const response = await api.post("/api/campaigns", {
-    title: payload.title,
-    description: payload.description,
-    acceptance_strategy: payload.acceptance_strategy === "auto_48h" ? "auto_accept" : "auditor_required",
-  });
+  const response = await api.post("/api/campaigns", payload);
   return response.data;
 }

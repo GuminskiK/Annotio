@@ -6,7 +6,6 @@ import pytest
 from sqlmodel import select
 from src.app.modules.auth.models.Users import User
 from src.app.modules.campaigns.models.Campaigns import (
-    AcceptanceStrategy,
     Campaign,
     CampaignStatus,
 )
@@ -28,7 +27,7 @@ async def create_campaign(db_session, requester_user: User) -> Campaign:
         requester_id=requester_user.id,
         title="Media test campaign",
         description="",
-        acceptance_strategy=AcceptanceStrategy.AUTO_ACCEPT,
+        auto_accept_delay_hours=48,
     )
     db_session.add(campaign)
     await db_session.commit()
@@ -150,6 +149,88 @@ async def test_expired_reservation_does_not_consume_worker_execution_limit(
 
     assert response.status_code == 201
     assert response.json()["task_id"] == str(task.id)
+
+
+@pytest.mark.asyncio
+async def test_unlimited_task_is_hidden_while_reserved_and_available_after_submission(
+    db_session,
+    requester_user,
+    user,
+    authenticated_client,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    campaign.status = CampaignStatus.ACTIVE
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=requester_user.id,
+        data_json={"instruction": "Repeat this task"},
+        reward=Decimal("1.00"),
+        required_assignments=3,
+        max_assignments_per_worker=None,
+    )
+    db_session.add_all([campaign, task])
+    await db_session.flush()
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.RESERVED,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+    )
+    db_session.add(assignment)
+    await db_session.commit()
+
+    available = authenticated_client.get(
+        f"/tasks?campaign_id={campaign.id}&available_only=true"
+    )
+    assert available.status_code == 200
+    assert available.json()["total"] == 0
+
+    assignment.status = TaskAssignmentStatus.SUBMITTED
+    db_session.add(assignment)
+    await db_session.commit()
+    await db_session.refresh(assignment)
+    assert assignment.status == TaskAssignmentStatus.SUBMITTED
+
+    available = authenticated_client.get(
+        f"/tasks?campaign_id={campaign.id}&available_only=true"
+    )
+    assert available.status_code == 200
+    assert available.json()["total"] == 1
+    assert available.json()["items"][0]["max_assignments_per_worker"] is None
+
+    response = authenticated_client.post(
+        "/task_assignments/reserve",
+        json={"task_id": str(task.id)},
+    )
+    assert response.status_code == 201
+    assert response.json()["id"] != str(assignment.id)
+
+
+@pytest.mark.asyncio
+async def test_available_tasks_exclude_tasks_owned_by_the_worker(
+    db_session,
+    requester_user,
+    user,
+    authenticated_client,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    campaign.status = CampaignStatus.ACTIVE
+    task = Task(
+        campaign_id=campaign.id,
+        owner_id=user.id,
+        data_json={"instruction": "A task I created"},
+        reward=Decimal("1.00"),
+        required_assignments=2,
+    )
+    db_session.add_all([campaign, task])
+    await db_session.commit()
+
+    response = authenticated_client.get(
+        f"/tasks?campaign_id={campaign.id}&available_only=true"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
 
 
 @pytest.mark.asyncio

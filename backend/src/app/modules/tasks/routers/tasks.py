@@ -2,6 +2,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from sqlmodel import select
 from src.app.core.exceptions import ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import (
@@ -10,6 +11,7 @@ from src.app.deps.users import (
     RequesterUser,
     WorkerUser,
 )
+from src.app.modules.tasks.models.ResourceFile import ResourceFile, TaskResourceRead
 from src.app.modules.tasks.models.Tasks import (
     TaskAnswerType,
     TaskBulkCreate,
@@ -22,6 +24,7 @@ from src.app.modules.tasks.models.Tasks import (
 from src.app.modules.tasks.services.task_crud import (
     create_bulk_tasks,
     create_task,
+    deactivate_task,
     delete_task,
     fetch_task_by_id,
     fetch_user_tasks,
@@ -97,9 +100,43 @@ async def get_my_tasks(session: db_session, user: RequesterUser):
 async def get_task(session: db_session, task_id: UUID, user: CurrentUser):
     return await fetch_task_by_id(session, task_id, user.user_id)
 
+
+@router.get("/{task_id}/resources", response_model=list[TaskResourceRead])
+async def get_task_resources(
+    session: db_session,
+    user: RequesterUser,
+    task_id: UUID,
+):
+    task = await fetch_task_by_id(session, task_id, user.user_id)
+    result = await session.exec(
+        select(ResourceFile)
+        .where(ResourceFile.task_id == task.id)
+        .order_by(ResourceFile.original_name)
+    )
+    return [
+        TaskResourceRead(
+            id=resource.id,
+            original_name=resource.original_name,
+            content_type=resource.content_type,
+            size_bytes=resource.size_bytes,
+        )
+        for resource in result.all()
+    ]
+
+
 @router.patch("/{task_id}", response_model=TaskRead)
 async def patch_task(session: db_session, user: RequesterIntegrationUser, task_id: UUID, update: TaskUpdate):
     return await update_task(session, update, task_id, user.user_id)
+
+
+@router.patch("/{task_id}/deactivate", response_model=TaskRead)
+async def deactivate_task_route(
+    session: db_session,
+    user: RequesterUser,
+    task_id: UUID,
+):
+    return await deactivate_task(session, task_id, user.user_id)
+
 
 @router.delete("/{task_id}", status_code=204)
 async def remove_task(session: db_session, user: RequesterUser, task_id: UUID):
