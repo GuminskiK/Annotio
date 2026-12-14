@@ -4,18 +4,20 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import TaskAssignmentSurface from "@/components/TaskAssignmentSurface";
 import {
+  deleteAssignmentResponseFile,
   getAssignmentView,
   reserveTask,
+  saveAssignmentDraft,
   submitTask,
   uploadAssignmentResponseFile,
   type AssignmentView,
+  type ResponseFile,
 } from "@/api/tasks";
 
 export default function TaskExecutionPage() {
   const { taskId } = useParams();
   const navigate = useNavigate();
   const [view, setView] = useState<AssignmentView | null>(null);
-  const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [reservationExpired, setReservationExpired] = useState(false);
@@ -24,15 +26,11 @@ export default function TaskExecutionPage() {
   useEffect(() => {
     if (!taskId) return;
     setView(null);
-    setToken("");
     setError("");
     setUnavailable(false);
     setReservationExpired(false);
     reserveTask(taskId)
-      .then((assignment) => {
-        setToken(assignment.token);
-        return getAssignmentView(assignment.id);
-      })
+      .then((assignment) => getAssignmentView(assignment.id))
       .then(setView)
       .catch((requestError: unknown) => {
         if (
@@ -110,68 +108,44 @@ export default function TaskExecutionPage() {
       <TaskAssignmentSurface
         view={view}
         review={false}
-        onSubmit={async (answer, filesByQuestion, onProgress) => {
-          if (Date.parse(view.expires_at) <= Date.now()) {
-            setReservationExpired(true);
-            return;
-          }
-          const submission = { ...answer };
-          const files = Object.values(filesByQuestion).flat();
+        onSaveDraft={async (draft) => {
+          const result = await saveAssignmentDraft(view.assignment_id, draft);
+          return result.draft_updated_at;
+        }}
+        onUploadFiles={async (questionKey, files, onProgress) => {
           const totalBytes = files.reduce((total, file) => total + file.size, 0);
           let completedBytes = 0;
-          const reportProgress = (file: File, percentage: number) => {
-            onProgress(
-              totalBytes === 0
-                ? 100
-                : ((completedBytes + (file.size * percentage) / 100) /
-                    totalBytes) *
-                    100,
+          const uploaded: ResponseFile[] = [];
+          for (const file of files) {
+            uploaded.push(
+              await uploadAssignmentResponseFile(
+                view.assignment_id,
+                questionKey,
+                file,
+                (percentage) => {
+                  onProgress(
+                    totalBytes === 0
+                      ? 100
+                      : ((completedBytes + (file.size * percentage) / 100) /
+                          totalBytes) *
+                          100,
+                  );
+                },
+              ),
             );
-          };
-          if (view.task_answer_type === "questionnaire") {
-            const submittedAnswers = {
-              ...((submission.answers || {}) as Record<string, unknown>),
-            };
-            for (const [questionKey, files] of Object.entries(filesByQuestion)) {
-              const uploaded = [];
-              for (const file of files) {
-                uploaded.push(
-                  await uploadAssignmentResponseFile(
-                    view.assignment_id,
-                    questionKey,
-                    file,
-                    (percentage) => reportProgress(file, percentage),
-                  ),
-                );
-                completedBytes += file.size;
-              }
-              if (uploaded.length > 0) {
-                submittedAnswers[questionKey] = uploaded.map((file) => file.id);
-              }
-            }
-            submission.answers = submittedAnswers;
-          } else {
-            const uploaded = [];
-            for (const file of filesByQuestion.answer || []) {
-              uploaded.push(
-                await uploadAssignmentResponseFile(
-                  view.assignment_id,
-                  "answer",
-                  file,
-                  (percentage) => reportProgress(file, percentage),
-                ),
-              );
-              completedBytes += file.size;
-            }
-            if (uploaded.length > 0) {
-              submission.answer = uploaded.map((file) => file.id);
-            }
+            completedBytes += file.size;
           }
+          return uploaded;
+        }}
+        onDeleteResponseFile={(fileId) =>
+          deleteAssignmentResponseFile(view.assignment_id, fileId)
+        }
+        onSubmit={async (answer) => {
           if (Date.parse(view.expires_at) <= Date.now()) {
             setReservationExpired(true);
             return;
           }
-          await submitTask(token, submission);
+          await submitTask(view.assignment_id, answer);
           navigate("/tasks");
         }}
       />

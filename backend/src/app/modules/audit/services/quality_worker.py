@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, inspect, or_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_deps
@@ -35,6 +36,8 @@ async def expire_reserved_assignments(session: AsyncSession, now: datetime) -> N
     )
     for assignment in result.all():
         assignment.status = TaskAssignmentStatus.EXPIRED
+        assignment.draft_data_json = None
+        assignment.draft_updated_at = None
         session.add(assignment)
         await release_assignment_reserve_if_campaign_stopped(
             session,

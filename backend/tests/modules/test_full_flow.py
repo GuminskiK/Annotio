@@ -85,7 +85,6 @@ async def test_flow(
     )
     assert repeated_resp.status_code == 201
     assert repeated_resp.json()["id"] == first_reservation["id"]
-    assert repeated_resp.json()["token"] == first_reservation["token"]
 
     assignments = await db_session.exec(
         select(TaskAssignment).where(TaskAssignment.worker_id == user.id)
@@ -95,7 +94,6 @@ async def test_flow(
     assert assignment.task_id == UUID(task["id"])
     assert assignment.worker_id == user.id
     assert assignment.status == TaskAssignmentStatus.RESERVED
-    assert assignment.token is not None
     assert assignment.reserved_at is not None
     assert assignment.expires_at is not None
 
@@ -110,8 +108,19 @@ async def test_flow(
     assert assignment_view["task_content_type"] == "text"
     assert assignment_view["task_answer_type"] == "text"
 
+    draft_response = authenticated_client.put(
+        f"/task_assignments/{assignment.id}/draft",
+        json={"draft_data_json": {"answer": "work in progress"}},
+    )
+    assert draft_response.status_code == 200
+    assert draft_response.json()["draft_updated_at"] is not None
+    assignment_view = authenticated_client.get(
+        f"/task_assignments/{assignment.id}/view"
+    ).json()
+    assert assignment_view["draft_data_json"] == {"answer": "work in progress"}
+
     resp = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={"answer": "Resp test"},
     )
 
@@ -130,6 +139,8 @@ async def test_flow(
     assert saved_assignment.result_data_json == {
         "answer": "Resp test"
     }
+    assert saved_assignment.draft_data_json is None
+    assert saved_assignment.draft_updated_at is None
     assert saved_assignment.submitted_at is not None
 
     review_response = requester_client.post(

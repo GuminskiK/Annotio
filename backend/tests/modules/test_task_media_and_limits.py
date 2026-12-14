@@ -4,6 +4,8 @@ from uuid import uuid4
 
 import pytest
 from sqlmodel import select
+
+from src.app.core.config import settings
 from src.app.modules.auth.models.Users import User
 from src.app.modules.campaigns.models.Campaigns import (
     Campaign,
@@ -276,12 +278,32 @@ async def test_file_answer_is_submitted_and_available_to_reviewer(
     )
     assert response_file["content_type"] == "image/png"
 
+    response_file_path = response_file["url"].replace("/api", "", 1)
+    worker_download = authenticated_client.get(
+        response_file_path,
+        follow_redirects=False,
+    )
+    assert worker_download.status_code == 307
+    active_ttl = localstack.presigned_download_ttls[-1]
+    assert active_ttl is not None
+    assert 0 < active_ttl < settings.S3_PRESIGNED_URL_TTL_SECONDS
+    assert active_ttl <= int(
+        (assignment.expires_at - datetime.now(timezone.utc)).total_seconds()
+    ) + 1
+
     submit_response = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={"answer": [response_file["file_id"]]},
     )
     assert submit_response.status_code == 200
     assert submit_response.json()["status"] == "SUBMITTED"
+    ttl_count_after_active_request = len(localstack.presigned_download_ttls)
+    worker_download = authenticated_client.get(
+        response_file_path,
+        follow_redirects=False,
+    )
+    assert worker_download.status_code == 404
+    assert len(localstack.presigned_download_ttls) == ttl_count_after_active_request
 
     review_view = requester_client.get(
         f"/task_assignments/{assignment.id}/view"
@@ -290,7 +312,7 @@ async def test_file_answer_is_submitted_and_available_to_reviewer(
     assert review_view.json()["result_files"][0]["id"] == response_file["file_id"]
 
     download = requester_client.get(
-        response_file["url"].replace("/api", "", 1),
+        response_file_path,
         follow_redirects=False,
     )
     saved_file = await db_session.exec(select(AssignmentResponseFile))
@@ -298,6 +320,7 @@ async def test_file_answer_is_submitted_and_available_to_reviewer(
     assert download.headers["location"] == (
         f"https://storage.local/{saved_file.one().storage_path}"
     )
+    assert localstack.presigned_download_ttls[-1] is None
 
     saved_files = await db_session.exec(select(AssignmentResponseFile))
     assert len(saved_files.all()) == 1
@@ -443,14 +466,31 @@ async def test_upload_worker_aborts_expired_multipart_sessions(
 
 
 @pytest.mark.asyncio
-async def test_questionnaire_validates_answers_and_file_uploads_per_question(
+async def test_questionnaire_rejects_file_answers(
     db_session,
     requester_user,
     user,
+    requester_client,
     authenticated_client,
-    localstack,
 ):
     campaign = await create_campaign(db_session, requester_user)
+    definition_response = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "data_json": {
+                "questions": [
+                    {"id": "proof", "prompt": "Upload proof", "answer_type": "file"},
+                ],
+            },
+            "reward": "1.00",
+            "required_assignments": 1,
+            "task_content_type": "questionnaire",
+            "task_answer_type": "questionnaire",
+        },
+    )
+    assert definition_response.status_code == 400
+
     task = Task(
         campaign_id=campaign.id,
         owner_id=requester_user.id,
@@ -482,39 +522,38 @@ async def test_questionnaire_validates_answers_and_file_uploads_per_question(
     await db_session.commit()
     await db_session.refresh(assignment)
 
-    upload_response = await upload_file_via_multipart(
-        authenticated_client,
-        db_session,
-        localstack,
-        {
+    upload_response = authenticated_client.post(
+        "/uploads",
+        json={
+            "client_upload_id": str(uuid4()),
             "purpose": "assignment_response",
             "assignment_id": str(assignment.id),
             "question_key": "proof",
+            "original_name": "proof.pdf",
+            "content_type": "application/pdf",
+            "size_bytes": 11,
         },
-        "proof.pdf",
-        "application/pdf",
-        b"pdf-content",
     )
+    assert upload_response.status_code == 400
 
     response = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={
             "answers": {
                 "name": "Worker",
                 "rating": "good",
-                "proof": [upload_response["file_id"]],
+                "proof": [],
             }
         },
     )
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "SUBMITTED"
+    assert response.status_code == 400
     saved_file = await db_session.exec(
         select(AssignmentResponseFile).where(
             AssignmentResponseFile.assignment_id == assignment.id
         )
     )
-    assert saved_file.one().question_key == "proof"
+    assert saved_file.first() is None
 
 
 @pytest.mark.asyncio
@@ -725,7 +764,7 @@ async def test_annotation_answer_is_validated_and_visible_to_auditor(
         ],
     }
     submitted = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={"annotation": annotation},
     )
 
@@ -811,7 +850,7 @@ async def test_time_based_annotation_answers_can_be_submitted(
         **annotation_fields,
     }
     response = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={"annotation": {"version": 1, "items": [item]}},
     )
 
@@ -866,7 +905,7 @@ async def test_annotation_answer_rejects_unknown_labels_and_out_of_bounds_boxes(
     await db_session.refresh(assignment)
 
     response = authenticated_client.post(
-        f"/task_assignments/submit/{assignment.token}",
+        f"/task_assignments/submit/{assignment.id}",
         json={
             "annotation": {
                 "version": 1,

@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+
 from src.app.core.config import settings
 from src.app.core.health import check_db, check_disk, check_redis
 from src.app.core.logger import get_logger, setup_logging
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
 
     from sqlalchemy.orm import selectinload
     from sqlmodel import select
+
     from src.app.modules.audit.services.quality_worker import quality_worker
     from src.app.modules.auth.models.BackupCodes import BackupCode
     from src.app.modules.auth.models.Users import Role, User
@@ -54,6 +56,7 @@ async def lifespan(app: FastAPI):
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
     from src.app.modules.tasks.models.ResourceFile import ResourceFile
     from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
+    from src.app.modules.tasks.services.export_jobs import export_worker
     from src.app.modules.tasks.services.file_upload_worker import file_upload_worker
 
     async with db_deps.AsyncSessionLocal() as session:
@@ -104,9 +107,11 @@ async def lifespan(app: FastAPI):
     quality_worker_task = asyncio.create_task(quality_worker())
     privacy_worker_task = asyncio.create_task(privacy_worker())
     file_upload_worker_task = asyncio.create_task(file_upload_worker())
+    export_worker_task = asyncio.create_task(export_worker())
     app.state.quality_worker_task = quality_worker_task
     app.state.privacy_worker_task = privacy_worker_task
     app.state.file_upload_worker_task = file_upload_worker_task
+    app.state.export_worker_task = export_worker_task
     main_logger.info(
         "application_started",
         quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS,
@@ -120,10 +125,12 @@ async def lifespan(app: FastAPI):
         quality_worker_task.cancel()
         privacy_worker_task.cancel()
         file_upload_worker_task.cancel()
+        export_worker_task.cancel()
         await asyncio.gather(
             quality_worker_task,
             privacy_worker_task,
             file_upload_worker_task,
+            export_worker_task,
             return_exceptions=True,
         )
         main_logger.info("application_shutdown")

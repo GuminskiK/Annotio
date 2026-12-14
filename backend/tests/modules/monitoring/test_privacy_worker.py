@@ -108,7 +108,6 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
         worker_id=user.id,
         status=TaskAssignmentStatus.ACCEPTED,
         result_data_json={"answer": "private result"},
-        token="one-time-token",
     )
     resource = ResourceFile(
         task_id=task.id,
@@ -139,7 +138,7 @@ async def test_campaign_retention_deletes_task_resources_but_keeps_assignment_hi
     assert assignment.worker_history_id == user.history_id
     assert assignment.task_title == "Task removed"
     assert assignment.result_data_json is None
-    assert assignment.token != "one-time-token"
+    assert assignment.draft_data_json is None
     assert (await db_session.exec(select(ResourceFile))).all() == []
     assert (await db_session.exec(select(AssignmentResponseFile))).all() == []
     assert resource.storage_path not in localstack.objects

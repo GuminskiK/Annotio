@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.config import settings
 from src.app.core.exceptions import BadRequestException
 from src.app.core.logger import get_logger
@@ -157,17 +158,7 @@ async def _get_task_for_upload(
         if task.task_answer_type != TaskAnswerType.FILE:
             raise BadRequestException("This task does not accept file answers")
     else:
-        questions = task.data_json.get("questions", [])
-        if (
-            task.task_answer_type != TaskAnswerType.QUESTIONNAIRE
-            or not any(
-                isinstance(question, dict)
-                and question.get("id") == upload.question_key
-                and question.get("answer_type") == "file"
-                for question in questions
-            )
-        ):
-            raise BadRequestException("This question does not accept file answers")
+        raise BadRequestException("Questionnaire answers cannot contain uploaded files")
     return task
 
 
@@ -291,17 +282,7 @@ async def _validate_new_target(
         if task.task_answer_type != TaskAnswerType.FILE:
             raise BadRequestException("This task does not accept file answers")
     else:
-        questions = task.data_json.get("questions", [])
-        if (
-            task.task_answer_type != TaskAnswerType.QUESTIONNAIRE
-            or not any(
-                isinstance(question, dict)
-                and question.get("id") == question_key
-                and question.get("answer_type") == "file"
-                for question in questions
-            )
-        ):
-            raise BadRequestException("This question does not accept file answers")
+        raise BadRequestException("Questionnaire answers cannot contain uploaded files")
 
     existing_result = await session.exec(
         select(AssignmentResponseFile).where(
@@ -502,6 +483,13 @@ async def create_part_urls(
     upload: FileUploadSession,
     part_numbers: list[int],
 ) -> list[dict[str, object]]:
+    expires_at = _as_utc(upload.expires_at)
+    remaining_seconds = int(
+        (expires_at - datetime.now(timezone.utc)).total_seconds()
+    )
+    if remaining_seconds <= 0:
+        raise HTTPException(status_code=410, detail="Upload session expired")
+    url_ttl = min(settings.S3_PRESIGNED_URL_TTL_SECONDS, remaining_seconds)
     total_parts = math.ceil(upload.size_bytes / upload.part_size_bytes)
     if (
         len(set(part_numbers)) != len(part_numbers)
@@ -514,6 +502,7 @@ async def create_part_urls(
             upload.storage_path,
             upload.multipart_upload_id,
             part_number,
+            expires_in_seconds=url_ttl,
         )
         urls.append({"part_number": part_number, "url": url})
     return urls

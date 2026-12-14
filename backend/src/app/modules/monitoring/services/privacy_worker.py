@@ -1,11 +1,11 @@
 import asyncio
-import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
@@ -120,10 +120,11 @@ async def anonymize_due_accounts(
                 session.add(dispute)
 
             assignment.worker_history_id = user.history_id
+            assignment.draft_data_json = None
+            assignment.draft_updated_at = None
             if assignment.status in FINAL_ASSIGNMENT_STATUSES:
                 assignment.worker_id = None
                 assignment.result_data_json = None
-                assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
                 session.add(assignment)
 
         await session.commit()
@@ -159,7 +160,8 @@ async def detach_finalized_assignments_for_anonymized_users(
         assignment.worker_history_id = history_ids[worker_id]
         assignment.worker_id = None
         assignment.result_data_json = None
-        assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+        assignment.draft_data_json = None
+        assignment.draft_updated_at = None
         session.add(assignment)
         dispute_result = await session.exec(
             select(Dispute).where(Dispute.assignment_id == assignment.id)
@@ -279,7 +281,8 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
             assignment.task_id = None
             assignment.task_title = "Task removed"
             assignment.result_data_json = None
-            assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+            assignment.draft_data_json = None
+            assignment.draft_updated_at = None
             session.add(assignment)
 
             dispute_result = await session.exec(

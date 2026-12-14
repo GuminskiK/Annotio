@@ -1,13 +1,12 @@
-import hashlib
-import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
 from sqlalchemy import Column
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
+
+from .encrypted_json import EncryptedAssignmentJSON
 
 if TYPE_CHECKING:
     from ...auth.models.Users import User
@@ -43,7 +42,9 @@ class TaskAssignmentBase(SQLModel):
     worker_id: uuid.UUID = Field(foreign_key="user.id", index=True)
     status: TaskAssignmentStatus = Field(default=TaskAssignmentStatus.RESERVED)
     expires_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc) + timedelta(minutes=30))
-    result_data_json: dict[str, Any] | None = Field(default=None, sa_column=Column(JSONB))
+    result_data_json: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(EncryptedAssignmentJSON("result"))
+    )
 
 class TaskAssignment(TaskAssignmentBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -52,7 +53,11 @@ class TaskAssignment(TaskAssignmentBase, table=True):
     worker_history_id: uuid.UUID | None = Field(default=None, index=True)
     task_title: str | None = Field(default=None)
     reserved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    token: str = Field(default_factory=lambda: hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest())
+    draft_data_json: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(EncryptedAssignmentJSON("draft"))
+    )
+    draft_updated_at: datetime | None = Field(default=None)
+    downloaded: bool = Field(default=False, index=True)
     submitted_at: datetime | None = None
     rejected_at: datetime | None = None
     quality_processed_at: datetime | None = None
@@ -66,7 +71,6 @@ class TaskAssignmentRead(TaskAssignmentBase):
     id: uuid.UUID
     task_id: uuid.UUID | None
     worker_id: uuid.UUID | None
-    token: str
     reserved_at: datetime
     submitted_at: datetime | None
     rejected_at: datetime | None

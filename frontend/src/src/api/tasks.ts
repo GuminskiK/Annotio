@@ -19,9 +19,13 @@ export type TaskAnswerType =
 export type QuestionnaireQuestion = {
   id: string;
   prompt: string;
-  answer_type: "text" | "single_choice" | "multiple_choice" | "file";
+  answer_type: "text" | "single_choice" | "multiple_choice";
   options?: string[];
 };
+
+export type StoredQuestionnaireQuestion =
+  | QuestionnaireQuestion
+  | (Omit<QuestionnaireQuestion, "answer_type"> & { answer_type: "file" });
 
 export type Task = {
   id: string;
@@ -38,7 +42,7 @@ export type Task = {
   data_json: {
     instruction?: string;
     options?: string[];
-    questions?: QuestionnaireQuestion[];
+    questions?: StoredQuestionnaireQuestion[];
     annotation_labels?: string[];
     [key: string]: unknown;
   };
@@ -62,7 +66,7 @@ export type AssignmentView = {
   data_json: {
     instruction?: string;
     options?: string[];
-    questions?: QuestionnaireQuestion[];
+    questions?: StoredQuestionnaireQuestion[];
     annotation_labels?: string[];
     [key: string]: unknown;
   };
@@ -72,6 +76,12 @@ export type AssignmentView = {
     content_type: string | null;
     url: string;
   }[];
+  draft_data_json?: {
+    answer?: string | string[];
+    answers?: Record<string, string | string[]>;
+    annotation?: MediaAnnotationDocument;
+  } | null;
+  draft_updated_at?: string | null;
   result_data_json?: {
     answer?: string | string[];
     answers?: Record<string, string | string[]>;
@@ -80,7 +90,7 @@ export type AssignmentView = {
   result_files: ResponseFile[];
 };
 
-export type Assignment = { id: string; token: string };
+export type Assignment = { id: string; expires_at: string };
 export type ResponseFile = {
   id: string;
   question_key: string;
@@ -390,13 +400,36 @@ export async function reserveTask(taskId: string): Promise<Assignment> {
   return response.data;
 }
 
+export async function saveAssignmentDraft(
+  assignmentId: string,
+  draft: Record<string, unknown>,
+): Promise<{ draft_updated_at: string }> {
+  const response = await api.put(
+    `/api/task_assignments/${assignmentId}/draft`,
+    { draft_data_json: draft },
+  );
+  return response.data;
+}
+
+export async function deleteAssignmentResponseFile(
+  assignmentId: string,
+  fileId: string,
+): Promise<void> {
+  await api.delete(
+    `/api/task_assignments/${assignmentId}/response-files/${fileId}`,
+  );
+}
+
 export async function getAssignmentView(assignmentId: string): Promise<AssignmentView> {
   const response = await api.get(`/api/task_assignments/${assignmentId}/view`);
   return response.data;
 }
 
-export async function submitTask(token: string, answer: Record<string, unknown>) {
-  const response = await api.post(`/api/task_assignments/submit/${token}`, answer);
+export async function submitTask(assignmentId: string, answer: Record<string, unknown>) {
+  const response = await api.post(
+    `/api/task_assignments/submit/${assignmentId}`,
+    answer,
+  );
   return response.data;
 }
 
@@ -506,14 +539,66 @@ export async function getTaskStats(taskId: string): Promise<TaskStats> {
   return response.data;
 }
 
-export async function exportTaskResults(taskId: string): Promise<{ task_id: string; results: unknown[] }> {
-  return (await api.get(`/api/export/task/${taskId}`)).data;
+export async function exportTaskResults(
+  taskId: string,
+  newOnly = false,
+): Promise<{ task_id: string; results: unknown[] }> {
+  return (await api.get(`/api/export/task/${taskId}`, {
+    params: { new_only: newOnly },
+  })).data;
 }
 
 export async function exportCampaignResults(
   campaignId: string,
+  newOnly = false,
 ): Promise<{ campaign_id: string; results: { task_id: string; results: unknown[] }[] }> {
-  return (await api.get(`/api/export/campaign/${campaignId}`)).data;
+  return (await api.get(`/api/export/campaign/${campaignId}`, {
+    params: { new_only: newOnly },
+  })).data;
+}
+
+export type ExportJob = {
+  id: string;
+  task_id: string | null;
+  campaign_id: string | null;
+  new_only: boolean;
+  status: "QUEUED" | "PROCESSING" | "READY" | "DOWNLOADED" | "FAILED" | "EXPIRED";
+  progress_percentage: number;
+  size_bytes: number | null;
+  created_at: string;
+  expires_at: string | null;
+  downloaded_at: string | null;
+  error_message: string | null;
+};
+
+export async function createTaskZipExport(
+  taskId: string,
+  newOnly: boolean,
+): Promise<ExportJob> {
+  return (await api.post<ExportJob>(`/api/export/task/${taskId}/zip`, {
+    new_only: newOnly,
+  })).data;
+}
+
+export async function createCampaignZipExport(
+  campaignId: string,
+  newOnly: boolean,
+): Promise<ExportJob> {
+  return (await api.post<ExportJob>(`/api/export/campaign/${campaignId}/zip`, {
+    new_only: newOnly,
+  })).data;
+}
+
+export async function listExportJobs(): Promise<ExportJob[]> {
+  return (await api.get<ExportJob[]>("/api/export/jobs")).data;
+}
+
+export async function retryExportJob(jobId: string): Promise<ExportJob> {
+  return (await api.post<ExportJob>(`/api/export/jobs/${jobId}/retry`)).data;
+}
+
+export function downloadExportJob(jobId: string): void {
+  window.location.assign(`/api/export/jobs/${jobId}/download`);
 }
 
 export async function createTask(

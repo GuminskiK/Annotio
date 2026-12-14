@@ -28,6 +28,30 @@ API. The backend keeps file metadata in PostgreSQL and issues short-lived
 presigned URLs; file bytes travel directly between the browser and SeaweedFS
 through Nginx.
 
+## Assignment encryption
+
+The backend encrypts assignment results and drafts with AES-256-GCM before
+storing them in PostgreSQL. Set `ASSIGNMENT_ENCRYPTION_KEY` in the deployment
+environment or repository `.env` before running the application or Alembic.
+It must be a new, random, base64-encoded 32-byte key, different from
+`EMAIL_ENCRYPTION_KEY`. For example, generate it locally:
+
+```powershell
+python -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Keep the key secret and back it up separately from database backups; losing it
+makes encrypted results and drafts unreadable. Do not change it without a
+planned re-encryption of existing data and a way to restore older backups.
+The migration encrypts existing JSON values and requires the key, an online
+database, and a maintenance window with all application writers stopped. Its
+downgrade restores plaintext JSON and also requires the same key.
+
+The migration does not remove plaintext from pre-existing database backups,
+PostgreSQL WAL, replicas, or disk snapshots. Protect and retire these according
+to the retention policy. JSON exports, decrypted application memory, and other
+database columns are not covered by this encryption.
+
 ## Local configuration
 
 Docker Compose requires `WEED_S3_SSE_KEK` in the repository `.env` file. Generate

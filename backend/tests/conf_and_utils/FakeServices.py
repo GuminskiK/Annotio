@@ -1,6 +1,9 @@
+import io
+import json
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
 from botocore.exceptions import ClientError
@@ -99,6 +102,7 @@ class FakeMailpit:
 class FakeObjectStorage:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.presigned_download_ttls: list[int | None] = []
         self.multipart_uploads: dict[
             str, tuple[str, str, dict[int, tuple[bytes, str]]]
         ] = {}
@@ -128,6 +132,38 @@ class FakeObjectStorage:
     async def download(self, object_name: str) -> tuple[bytes, str]:
         return self.objects[object_name]
 
+    async def stream_download(self, object_name: str):
+        data, _ = self.objects[object_name]
+        for offset in range(0, len(data), 1024 * 1024):
+            yield data[offset : offset + 1024 * 1024]
+
+    async def create_zip_archive(
+        self,
+        object_name: str,
+        manifest: dict[str, Any],
+        files: list[dict[str, Any]],
+        progress_callback=None,
+    ) -> int:
+        archive_buffer = io.BytesIO()
+        with ZipFile(archive_buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr(
+                "manifest.json",
+                json.dumps(manifest, ensure_ascii=False, indent=2, default=str),
+            )
+            total_files = len(files)
+            for index, file_entry in enumerate(files, start=1):
+                file_info = ZipInfo(str(file_entry["archive_path"]))
+                file_info.compress_type = ZIP_STORED
+                archive.writestr(
+                    file_info,
+                    self.objects[str(file_entry["storage_path"])][0],
+                )
+                if progress_callback is not None:
+                    progress_callback(round(index * 100 / max(total_files, 1)))
+        archive_bytes = archive_buffer.getvalue()
+        self.objects[object_name] = (archive_bytes, "application/zip")
+        return len(archive_bytes)
+
     async def delete(self, object_name: str) -> None:
         self.objects.pop(object_name, None)
 
@@ -145,6 +181,7 @@ class FakeObjectStorage:
         object_name: str,
         upload_id: str,
         part_number: int,
+        expires_in_seconds: int | None = None,
     ) -> str:
         return f"https://storage.local/{upload_id}/{object_name}/{part_number}"
 
@@ -204,7 +241,12 @@ class FakeObjectStorage:
             raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
         return {"ContentLength": len(stored_object[0])}
 
-    async def presigned_download_url(self, object_name: str) -> str:
+    async def presigned_download_url(
+        self,
+        object_name: str,
+        expires_in_seconds: int | None = None,
+    ) -> str:
+        self.presigned_download_ttls.append(expires_in_seconds)
         return f"https://storage.local/{object_name}"
 
 
@@ -227,6 +269,8 @@ def localstack(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStorage:
     monkeypatch.setattr(object_storage, "upload", fake.upload)
     monkeypatch.setattr(object_storage, "upload_file", fake.upload_file)
     monkeypatch.setattr(object_storage, "download", fake.download)
+    monkeypatch.setattr(object_storage, "stream_download", fake.stream_download)
+    monkeypatch.setattr(object_storage, "create_zip_archive", fake.create_zip_archive)
     monkeypatch.setattr(object_storage, "delete", fake.delete)
     monkeypatch.setattr(
         object_storage,

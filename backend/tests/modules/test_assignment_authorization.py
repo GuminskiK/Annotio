@@ -42,7 +42,6 @@ async def test_assignment_reads_are_owner_scoped_and_omit_sensitive_fields(
         worker_id=user.id,
         status=TaskAssignmentStatus.SUBMITTED,
         result_data_json={"answer": "private result"},
-        token="private-token",
     )
     db_session.add(assignment)
     await db_session.commit()

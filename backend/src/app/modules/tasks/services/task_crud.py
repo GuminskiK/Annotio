@@ -1,5 +1,3 @@
-import hashlib
-import secrets
 from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID
@@ -7,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import asc, desc, or_
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.config import settings
 from src.app.core.exceptions import (
     BadRequestException,
@@ -97,7 +96,7 @@ def _validate_task_definition(task: TaskCreate) -> None:
     if len(questions) > 100:
         raise BadRequestException("A questionnaire may contain at most 100 questions")
 
-    supported_types = {"text", "single_choice", "multiple_choice", "file"}
+    supported_types = {"text", "single_choice", "multiple_choice"}
     question_ids: set[str] = set()
     for question in questions:
         if not isinstance(question, dict):
@@ -562,7 +561,8 @@ async def delete_task_and_preserve_assignment_history(
             )
         assignment.task_id = None
         assignment.result_data_json = None
-        assignment.token = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+        assignment.draft_data_json = None
+        assignment.draft_updated_at = None
         session.add(assignment)
 
     if assignment_ids:

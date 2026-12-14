@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import desc, or_
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+
 from src.app.core.exceptions import (
     BadRequestException,
     TaskAlreadyReservedException,
@@ -166,41 +167,63 @@ async def reserve_task(
 
     return assignment
 
-async def fetch_task_assignment_by_token(
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+async def _fetch_active_worker_assignment(
     session: AsyncSession,
-    token: str,
-    user_id: UUID
+    assignment_id: UUID,
+    user_id: UUID,
 ) -> TaskAssignment:
     result = await session.exec(
         select(TaskAssignment)
         .where(
-            TaskAssignment.token == token,
+            TaskAssignment.id == assignment_id,
             TaskAssignment.worker_id == user_id,
-            TaskAssignment.expires_at > func.now()
         )
+        .with_for_update()
     )
     assignment = result.one_or_none()
-    if assignment is None:
-        logger.warning("task_assignment_fetch_failed_token", user_id=str(user_id))
+    if (
+        assignment is None
+        or assignment.status != TaskAssignmentStatus.RESERVED
+        or _as_utc(assignment.expires_at) <= datetime.now(timezone.utc)
+    ):
         raise TaskAssignmentNotFoundException()
     return assignment
 
+
+async def save_task_assignment_draft(
+    session: AsyncSession,
+    assignment_id: UUID,
+    user_id: UUID,
+    draft_data_json: dict[str, Any],
+) -> TaskAssignment:
+    assignment = await _fetch_active_worker_assignment(
+        session,
+        assignment_id,
+        user_id,
+    )
+    assignment.draft_data_json = draft_data_json
+    assignment.draft_updated_at = datetime.now(timezone.utc)
+    session.add(assignment)
+    await session.commit()
+    await session.refresh(assignment)
+    return assignment
+
+
 async def submit_task_assignment(
     session: AsyncSession,
-    token: str,
+    assignment_id: UUID,
     user_id: UUID,
     result_data_json: dict
 ) -> TaskAssignment:
-    assignment = await fetch_task_assignment_by_token(session, token, user_id)
-
-    if assignment.status != TaskAssignmentStatus.RESERVED:
-        logger.warning(
-            "task_assignment_submit_invalid_status",
-            assignment_id=str(assignment.id),
-            worker_id=str(user_id),
-            status=assignment.status.value,
-        )
-        raise TaskNotFoundException()
+    assignment = await _fetch_active_worker_assignment(
+        session,
+        assignment_id,
+        user_id,
+    )
 
     task_result = await session.exec(select(Task).where(Task.id == assignment.task_id))
     task = task_result.one_or_none()
@@ -210,6 +233,8 @@ async def submit_task_assignment(
 
     assignment.status = TaskAssignmentStatus.SUBMITTED
     assignment.result_data_json = result_data_json
+    assignment.draft_data_json = None
+    assignment.draft_updated_at = None
     assignment.submitted_at = datetime.now(timezone.utc)
 
     session.add(assignment)
@@ -390,14 +415,14 @@ async def _validate_assignment_answer(
         questions = task.data_json.get("questions", [])
         if not isinstance(answers, dict):
             raise BadRequestException("Questionnaire answers are required")
+        question_ids = {question["id"] for question in questions}
+        if set(answers) != question_ids:
+            raise BadRequestException("Answers must match the questionnaire questions")
         for question in questions:
             question_id = question["id"]
             answer = answers.get(question_id)
             answer_type = question["answer_type"]
-            if answer_type == "file":
-                if not await has_uploaded_files(answer, question_id):
-                    raise BadRequestException(f"Upload a file for question {question_id}")
-            elif answer_type == "text":
+            if answer_type == "text":
                 if not isinstance(answer, str) or not answer.strip():
                     raise BadRequestException(f"Answer question {question_id}")
             elif answer_type == "single_choice":
@@ -410,6 +435,10 @@ async def _validate_assignment_answer(
                     or any(option not in question["options"] for option in answer)
                 ):
                     raise BadRequestException(f"Choose options for question {question_id}")
+            else:
+                raise BadRequestException(
+                    f"Unsupported questionnaire answer type for question {question_id}"
+                )
         return
 
     answer = result_data_json.get("answer")
@@ -531,6 +560,16 @@ async def fetch_task_assignment_view(
             )
             for resource in resources
         ],
+        draft_data_json=(
+            assignment.draft_data_json
+            if user_id is not None and assignment.worker_id == user_id
+            else None
+        ),
+        draft_updated_at=(
+            assignment.draft_updated_at
+            if user_id is not None and assignment.worker_id == user_id
+            else None
+        ),
         result_data_json=assignment.result_data_json,
         result_files=[
             AssignmentResponseFileRead(

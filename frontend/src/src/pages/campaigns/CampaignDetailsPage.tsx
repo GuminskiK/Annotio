@@ -16,7 +16,12 @@ import {
   type Campaign,
   type CampaignAuditor,
 } from "@/api/campaigns";
-import { exportCampaignResults, listTasks, type Task } from "@/api/tasks";
+import {
+  createCampaignZipExport,
+  exportCampaignResults,
+  listTasks,
+  type Task,
+} from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -39,6 +44,8 @@ export default function CampaignDetailsPage() {
   const [resumePending, setResumePending] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const [editPending, setEditPending] = useState(false);
+  const [exportNewOnly, setExportNewOnly] = useState(false);
+  const [zipExportPending, setZipExportPending] = useState(false);
   const [editForm, setEditForm] = useState({
     title: "",
     description: "",
@@ -221,14 +228,32 @@ export default function CampaignDetailsPage() {
   const handleCampaignExport = async () => {
     if (!campaignId) return;
     try {
-      const results = await exportCampaignResults(campaignId);
+      const results = await exportCampaignResults(campaignId, exportNewOnly);
       if (results.results.length === 0) {
-        toast.info("The campaign has no successfully completed tasks with results yet.");
+        toast.info(
+          exportNewOnly
+            ? "There are no new accepted responses to download."
+            : "The campaign has no successfully completed tasks with results yet.",
+        );
         return;
       }
       downloadJson(`campaign-${campaignId}-results.json`, results);
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not download campaign results.");
+    }
+  };
+
+  const handleCampaignZipExport = async () => {
+    if (!campaignId) return;
+    setZipExportPending(true);
+    try {
+      const job = await createCampaignZipExport(campaignId, exportNewOnly);
+      toast.success("ZIP export queued. Track its progress on the exports page.");
+      navigate(`/exports?job=${job.id}`);
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not prepare the campaign ZIP export.");
+    } finally {
+      setZipExportPending(false);
     }
   };
 
@@ -422,8 +447,19 @@ export default function CampaignDetailsPage() {
                   Add task
                 </Button>
               )}
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={exportNewOnly}
+                  onChange={(event) => setExportNewOnly(event.target.checked)}
+                />
+                Only new
+              </label>
               <Button variant="outline" onClick={() => void handleCampaignExport()}>
-                Download completed task results
+                Download JSON
+              </Button>
+              <Button onClick={() => void handleCampaignZipExport()} disabled={zipExportPending}>
+                {zipExportPending ? "Preparing..." : "Prepare full ZIP"}
               </Button>
             </div>
           )}

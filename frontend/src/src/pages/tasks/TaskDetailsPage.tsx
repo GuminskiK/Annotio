@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   deleteTask,
   deactivateTask,
+  createTaskZipExport,
   exportTaskResults,
   getTask,
   getTaskStats,
@@ -41,6 +42,8 @@ export default function TaskDetailsPage() {
   const [deletePending, setDeletePending] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [exportNewOnly, setExportNewOnly] = useState(false);
+  const [zipExportPending, setZipExportPending] = useState(false);
   const isOwner = task?.owner_id === user?.id;
   const isEditable = campaign?.status === "draft";
   const canCreateCopy =
@@ -50,10 +53,28 @@ export default function TaskDetailsPage() {
   const handleTaskExport = async () => {
     if (!taskId) return;
     try {
-      const results = await exportTaskResults(taskId);
+      const results = await exportTaskResults(taskId, exportNewOnly);
+      if (results.results.length === 0) {
+        toast.info("There are no new accepted responses to download.");
+        return;
+      }
       downloadJson(`task-${taskId}-results.json`, results);
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not download task results.");
+    }
+  };
+
+  const handleTaskZipExport = async () => {
+    if (!taskId) return;
+    setZipExportPending(true);
+    try {
+      const job = await createTaskZipExport(taskId, exportNewOnly);
+      toast.success("ZIP export queued. Track its progress on the exports page.");
+      navigate(`/exports?job=${job.id}`);
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not prepare the task ZIP export.");
+    } finally {
+      setZipExportPending(false);
     }
   };
 
@@ -438,9 +459,22 @@ export default function TaskDetailsPage() {
                   : "Results will be available after all required submissions have been accepted."}
               </p>
             </div>
-            <Button onClick={() => void handleTaskExport()} disabled={!taskCompleted}>
-              Download results
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={exportNewOnly}
+                  onChange={(event) => setExportNewOnly(event.target.checked)}
+                />
+                Only new
+              </label>
+              <Button variant="outline" onClick={() => void handleTaskExport()} disabled={!taskCompleted}>
+                Download JSON
+              </Button>
+              <Button onClick={() => void handleTaskZipExport()} disabled={!taskCompleted || zipExportPending}>
+                {zipExportPending ? "Preparing..." : "Prepare full ZIP"}
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}

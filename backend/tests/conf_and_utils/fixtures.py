@@ -9,14 +9,22 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.core.rate_limiting import limiter
 from src.app.deps.dbs import db_deps
 from src.app.deps.users import auth_dependency
-from src.app.modules.audit.services import quality_worker as quality_worker_module
 from src.app.main import app
+from src.app.modules.audit.services import quality_worker as quality_worker_module
 from src.app.modules.auth.models.Users import User
-from src.app.modules.finance.models.PaymentOperation import PaymentOperation, PaymentOperationType
+from src.app.modules.finance.models.PaymentOperation import (
+    PaymentOperation,
+    PaymentOperationType,
+)
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.models.Wallet import Wallet
 from src.app.modules.monitoring.services import privacy_worker as privacy_worker_module
-from tests.conf_and_utils.FakeServices import FakeAsyncRedis, FakeMailpit, FakeObjectStorage
+from src.app.modules.tasks.services import export_jobs as export_jobs_module
+from tests.conf_and_utils.FakeServices import (
+    FakeAsyncRedis,
+    FakeMailpit,
+    FakeObjectStorage,
+)
 from tests.conf_and_utils.sql_lite import TestingSessionLocal, engine
 
 limiter.enabled = False
@@ -35,6 +43,7 @@ def client_factory(
 
     monkeypatch.setattr(quality_worker_module, "quality_worker", idle_worker)
     monkeypatch.setattr(privacy_worker_module, "privacy_worker", idle_worker)
+    monkeypatch.setattr(export_jobs_module, "export_worker", idle_worker)
 
     async def override_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session

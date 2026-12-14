@@ -1,14 +1,17 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import RedirectResponse
 from sqlmodel import select
+
+from src.app.core.config import settings
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import (
-    AuthenticatedIntegrationUser,
     AuditorUser,
+    AuthenticatedIntegrationUser,
     CurrentUser,
     WorkerUser,
 )
@@ -23,11 +26,13 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentSafeRead,
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.services.export import fetch_task_result
 from src.app.modules.tasks.models.TaskViews import (
+    TaskAssignmentDraftRead,
+    TaskAssignmentDraftUpdate,
     TaskAssignmentView,
     TaskReserveRequest,
 )
+from src.app.modules.tasks.services.export import fetch_task_result
 from src.app.modules.tasks.services.task_assignment_change_status import (
     accept_task_assignment,
     auditor_won_dispute,
@@ -43,13 +48,36 @@ from src.app.modules.tasks.services.task_assignment_crud import (
     fetch_user_task_assignments,
 )
 from src.app.modules.tasks.services.task_assignment_service import (
-    fetch_task_assignment_by_token,
     fetch_task_assignment_view,
     reserve_task,
+    save_task_assignment_draft,
     submit_task_assignment,
 )
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
+
+
+def _active_assignment_expiry(assignment) -> datetime:
+    expires_at = assignment.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if (
+        assignment.status != TaskAssignmentStatus.RESERVED
+        or expires_at <= datetime.now(timezone.utc)
+    ):
+        raise HTTPException(status_code=404, detail="Assignment is no longer active")
+    return expires_at
+
+
+def _ttl_until(expires_at: datetime) -> int:
+    ttl = min(
+        settings.S3_PRESIGNED_URL_TTL_SECONDS,
+        int((expires_at - datetime.now(timezone.utc)).total_seconds()),
+    )
+    if ttl <= 0:
+        raise HTTPException(status_code=404, detail="Assignment is no longer active")
+    return ttl
+
 
 @router.get("/mine", response_model=list[AssignmentHistoryRead])
 async def get_my_assignments(session: db_session, user: WorkerUser):
@@ -101,13 +129,14 @@ async def post_reserve_task(session: db_session, user: WorkerUser, request: Task
 @router.get("/{assignment_id}/view", response_model=TaskAssignmentView)
 async def get_assignment_view(session: db_session, user: CurrentUser, assignment_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    owns_assignment = assignment.worker_id == user.user_id
     if (
-        assignment.worker_id == user.user_id
+        owns_assignment
         and not user.is_superuser
         and Role.WORKER not in user.roles
     ):
         raise ForbiddenException("The worker role is required to access this assignment")
-    if assignment.worker_id != user.user_id and not await can_review_assignment(
+    if not owns_assignment and not await can_review_assignment(
         session,
         assignment,
         user.user_id,
@@ -115,20 +144,41 @@ async def get_assignment_view(session: db_session, user: CurrentUser, assignment
         user.is_superuser,
     ):
         raise ForbiddenException("You do not have access to review this assignment")
-    access_user_id = user.user_id if assignment.worker_id == user.user_id else None
+    if owns_assignment:
+        _active_assignment_expiry(assignment)
+    access_user_id = user.user_id if owns_assignment else None
     return await fetch_task_assignment_view(session, assignment_id, access_user_id)
+
+
+@router.put("/{assignment_id}/draft", response_model=TaskAssignmentDraftRead)
+async def put_assignment_draft(
+    session: db_session,
+    user: WorkerUser,
+    assignment_id: UUID,
+    request: TaskAssignmentDraftUpdate,
+):
+    assignment = await save_task_assignment_draft(
+        session,
+        assignment_id,
+        user.user_id,
+        request.draft_data_json,
+    )
+    if assignment.draft_updated_at is None:
+        raise RuntimeError("Draft timestamp missing after successful save")
+    return TaskAssignmentDraftRead(draft_updated_at=assignment.draft_updated_at)
 
 
 @router.get("/{assignment_id}/files/{resource_id}")
 async def get_assignment_file(session: db_session, user: CurrentUser, assignment_id: UUID, resource_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    owns_assignment = assignment.worker_id == user.user_id
     if (
-        assignment.worker_id == user.user_id
+        owns_assignment
         and not user.is_superuser
         and Role.WORKER not in user.roles
     ):
         raise ForbiddenException("The worker role is required to access this assignment")
-    if assignment.worker_id != user.user_id and not await can_review_assignment(
+    if not owns_assignment and not await can_review_assignment(
         session,
         assignment,
         user.user_id,
@@ -136,7 +186,8 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
         user.is_superuser,
     ):
         raise ForbiddenException("You do not have access to review this assignment")
-    access_user_id = user.user_id if assignment.worker_id == user.user_id else None
+    expires_at = _active_assignment_expiry(assignment) if owns_assignment else None
+    access_user_id = user.user_id if owns_assignment else None
     resource = await fetch_task_assignment_view(session, assignment_id, access_user_id, resource_id=resource_id)
     if not isinstance(resource, str):
         raise HTTPException(status_code=404, detail="Resource not found")
@@ -149,7 +200,10 @@ async def get_assignment_file(session: db_session, user: CurrentUser, assignment
     )
     await session.commit()
     return RedirectResponse(
-        await object_storage.presigned_download_url(resource),
+        await object_storage.presigned_download_url(
+            resource,
+            expires_in_seconds=_ttl_until(expires_at) if expires_at else None,
+        ),
         status_code=307,
     )
 
@@ -162,6 +216,7 @@ async def get_assignment_response_file(
     file_id: UUID,
 ):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    expires_at = None
     if user.auth_method == "api_key":
         if assignment.task_id is None or assignment.status != TaskAssignmentStatus.ACCEPTED:
             raise HTTPException(status_code=404, detail="Result file not found")
@@ -169,6 +224,7 @@ async def get_assignment_response_file(
     elif assignment.worker_id == user.user_id:
         if not user.is_superuser and Role.WORKER not in user.roles:
             raise ForbiddenException("The worker role is required to access this assignment")
+        expires_at = _active_assignment_expiry(assignment)
     elif not await can_review_assignment(
         session,
         assignment,
@@ -195,17 +251,55 @@ async def get_assignment_response_file(
     )
     await session.commit()
     return RedirectResponse(
-        await object_storage.presigned_download_url(response_file.storage_path),
+        await object_storage.presigned_download_url(
+            response_file.storage_path,
+            expires_in_seconds=_ttl_until(expires_at) if expires_at else None,
+        ),
         status_code=307,
     )
 
-@router.post("/{token}", response_model=TaskAssignmentRead)
-async def post_fetch_task_assignment_by_token(session: db_session, token: str, user: WorkerUser):
-    return await fetch_task_assignment_by_token(session, token, user.user_id)
 
-@router.post("/submit/{token}", response_model=TaskAssignmentRead)
-async def post_submit_task_assignment(session: db_session, token: str, result_data_json: dict, user: WorkerUser):
-    return await submit_task_assignment(session, token, user.user_id, result_data_json)
+@router.delete(
+    "/{assignment_id}/response-files/{file_id}",
+    status_code=204,
+)
+async def delete_assignment_response_file(
+    session: db_session,
+    user: WorkerUser,
+    assignment_id: UUID,
+    file_id: UUID,
+):
+    assignment = await fetch_task_assignment_by_id(session, assignment_id)
+    if assignment.worker_id != user.user_id:
+        raise ForbiddenException("You can only remove files from your own assignment")
+    _active_assignment_expiry(assignment)
+    result = await session.exec(
+        select(AssignmentResponseFile).where(
+            AssignmentResponseFile.id == file_id,
+            AssignmentResponseFile.assignment_id == assignment_id,
+        )
+    )
+    response_file = result.one_or_none()
+    if response_file is None:
+        raise HTTPException(status_code=404, detail="Response file not found")
+    await object_storage.delete(response_file.storage_path)
+    await session.delete(response_file)
+    await session.commit()
+
+
+@router.post("/submit/{assignment_id}", response_model=TaskAssignmentRead)
+async def post_submit_task_assignment(
+    session: db_session,
+    assignment_id: UUID,
+    result_data_json: dict,
+    user: WorkerUser,
+):
+    return await submit_task_assignment(
+        session,
+        assignment_id,
+        user.user_id,
+        result_data_json,
+    )
 
 
 

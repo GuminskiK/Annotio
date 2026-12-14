@@ -1,11 +1,12 @@
 from importlib import import_module
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlmodel import SQLModel
+
+from alembic import context
 from src.app.core.config import settings
 
 MODEL_MODULES = (
@@ -26,6 +27,7 @@ MODEL_MODULES = (
     "src.app.modules.notifications.models.Notifications",
     "src.app.modules.tasks.models.ResourceFile",
     "src.app.modules.tasks.models.AssignmentResponseFile",
+    "src.app.modules.tasks.models.ExportJob",
     "src.app.modules.tasks.models.FileUpload",
     "src.app.modules.tasks.models.TaskAssignments",
     "src.app.modules.tasks.models.Tasks",

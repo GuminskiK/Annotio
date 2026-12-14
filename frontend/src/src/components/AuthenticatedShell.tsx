@@ -79,6 +79,7 @@ export default function AuthenticatedShell() {
             {viewMode === "requester" && <>
               <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns/mine")}><BriefcaseBusiness className="mr-2 h-4 w-4" />My campaigns</Button>
               <Button variant="ghost" size="sm" onClick={() => navigate("/my-tasks")}><ListTodo className="mr-2 h-4 w-4" />My tasks</Button>
+              <Button variant={location.pathname === "/exports" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/exports")}><ListTodo className="mr-2 h-4 w-4" />Exports</Button>
             </>}
             <Button variant={location.pathname === "/wallet" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/wallet")}><WalletCards className="mr-2 h-4 w-4" />Wallet</Button>
             {isAdmin && <Button variant="ghost" size="sm" onClick={() => navigate("/admin")}><ShieldAlert className="mr-2 h-4 w-4" />Admin</Button>}

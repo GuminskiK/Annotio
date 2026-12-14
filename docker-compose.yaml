@@ -12,6 +12,7 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-annotio}
       MINIO_ENDPOINT: seaweedfs:8333
       MINIO_SECURE: "false"
+      ASSIGNMENT_ENCRYPTION_KEY: ${ASSIGNMENT_ENCRYPTION_KEY:?Set a separate base64 encoded 32-byte assignment encryption key in .env}
       S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-https://localhost/s3}
     command: sh -c "alembic upgrade head && uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --reload"
     depends_on:

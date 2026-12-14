@@ -39,6 +39,7 @@ import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
 import AdminPaymentOperations from './pages/dashboard/Admin/AdminPaymentOperations.tsx';
 import AuditorReviewQueuePage from './pages/tasks/AuditorReviewQueuePage.tsx';
 import RoleLandingRedirect from './components/RoleLandingRedirect.tsx';
+import ExportJobsPage from './pages/exports/ExportJobsPage.tsx';
 const App = () => {
   return (
     <AuthProvider>
@@ -68,6 +69,7 @@ const App = () => {
             <Route path="/tasks/:taskId/details" element={<TaskDetailsPage />} />
             <Route path="/notifications" element={<NotificationInbox />} />
             <Route path="/wallet" element={<WalletPage />} />
+            <Route path="/exports" element={<ExportJobsPage />} />
             <Route path="/assignments" element={<AssignmentsPage />} />
             <Route path="/auditor/reviews" element={<AuditorReviewQueuePage />} />
 
