@@ -1,9 +1,11 @@
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
 import stripe
 from fastapi import HTTPException
+
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 
@@ -27,6 +29,10 @@ async def _stripe_request(
         headers["Stripe-Version"] = api_version
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
+    content = None
+    if form_data is not None:
+        content = urlencode(form_data)
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -35,8 +41,8 @@ async def _stripe_request(
                 f"{STRIPE_API_URL}{path}",
                 headers=headers,
                 json=payload,
-                data=form_data,
-                params=query,
+                content=content,
+                params=urlencode(query) if query is not None else None,
             )
             response.raise_for_status()
     except httpx.HTTPStatusError as error:
@@ -177,6 +183,29 @@ async def create_checkout_session(
         logger.error("stripe_checkout_session_response_invalid", operation_id=str(operation_id))
         raise HTTPException(status_code=502, detail="Could not start the deposit payment.")
     return {"id": session_id, "url": checkout_url}
+
+
+async def get_checkout_session(session_id: str) -> dict[str, Any]:
+    return await _stripe_request("GET", f"/v1/checkout/sessions/{session_id}")
+
+
+async def get_operation_transfers(operation_id: UUID) -> list[dict[str, Any]]:
+    response = await _stripe_request(
+        "GET",
+        "/v1/transfers",
+        query=[
+            ("transfer_group", f"annotio-payment-operation-{operation_id}"),
+            ("limit", "100"),
+        ],
+    )
+    transfers = response.get("data")
+    if not isinstance(transfers, list) or response.get("has_more"):
+        logger.error("stripe_transfer_list_invalid", operation_id=str(operation_id))
+        raise HTTPException(status_code=502, detail="Could not reconcile the payout.")
+    if any(not isinstance(transfer, dict) for transfer in transfers):
+        logger.error("stripe_transfer_list_invalid", operation_id=str(operation_id))
+        raise HTTPException(status_code=502, detail="Could not reconcile the payout.")
+    return transfers
 
 
 async def create_connected_transfer(

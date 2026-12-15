@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  confirmExportJob,
   downloadExportJob,
   listExportJobs,
   retryExportJob,
@@ -61,6 +62,20 @@ export default function ExportJobsPage() {
     }
   };
 
+  const confirmDownload = async (job: ExportJob) => {
+    if (!window.confirm("Confirm that you have downloaded this export? Its responses will no longer appear in 'Only new' exports.")) return;
+    setPendingJobId(job.id);
+    try {
+      await confirmExportJob(job.id);
+      toast.success("Download confirmed.");
+      await refresh();
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not confirm the download.");
+    } finally {
+      setPendingJobId(null);
+    }
+  };
+
   const highlightedJobId = searchParams.get("job");
 
   return (
@@ -69,7 +84,8 @@ export default function ExportJobsPage() {
         <div>
           <h1 className="text-3xl font-semibold">Exports</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            ZIP files stay available for up to one hour. If a transfer is interrupted, download the ready archive again.
+            ZIP files remain available for 1, 6, or 24 hours depending on their size.
+            Confirm completed downloads to exclude their responses from future &quot;Only new&quot; exports.
           </p>
         </div>
         <Button variant="outline" onClick={() => void refresh()}>Refresh</Button>
@@ -133,10 +149,24 @@ export default function ExportJobsPage() {
                   {job.error_message && (
                     <p className="text-sm text-destructive">{job.error_message}</p>
                   )}
+                  {job.downloaded_at && (
+                    <p className="text-sm text-muted-foreground">
+                      Download confirmed: {formatDate(job.downloaded_at)}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {canDownload && (
                       <Button onClick={() => downloadExportJob(job.id)}>
                         Download ZIP
+                      </Button>
+                    )}
+                    {!job.downloaded_at && (job.status === "READY" || job.status === "EXPIRED") && (
+                      <Button
+                        variant="outline"
+                        disabled={pendingJobId === job.id}
+                        onClick={() => void confirmDownload(job)}
+                      >
+                        Confirm download
                       </Button>
                     )}
                     {!busy && !canDownload && (

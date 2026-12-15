@@ -53,6 +53,7 @@ async def lifespan(app: FastAPI):
     from src.app.modules.auth.utils.auth_utils import get_password_hash
     from src.app.modules.auth.utils.email_crypto import encrypt_email
     from src.app.modules.auth.utils.users_utils import get_blind_index
+    from src.app.modules.finance.services.reconciliation_worker import reconciliation_worker
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
     from src.app.modules.tasks.models.ResourceFile import ResourceFile
     from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
@@ -108,10 +109,12 @@ async def lifespan(app: FastAPI):
     privacy_worker_task = asyncio.create_task(privacy_worker())
     file_upload_worker_task = asyncio.create_task(file_upload_worker())
     export_worker_task = asyncio.create_task(export_worker())
+    reconciliation_worker_task = asyncio.create_task(reconciliation_worker())
     app.state.quality_worker_task = quality_worker_task
     app.state.privacy_worker_task = privacy_worker_task
     app.state.file_upload_worker_task = file_upload_worker_task
     app.state.export_worker_task = export_worker_task
+    app.state.reconciliation_worker_task = reconciliation_worker_task
     main_logger.info(
         "application_started",
         quality_worker_interval_seconds=settings.QUALITY_WORKER_INTERVAL_SECONDS,
@@ -126,11 +129,13 @@ async def lifespan(app: FastAPI):
         privacy_worker_task.cancel()
         file_upload_worker_task.cancel()
         export_worker_task.cancel()
+        reconciliation_worker_task.cancel()
         await asyncio.gather(
             quality_worker_task,
             privacy_worker_task,
             file_upload_worker_task,
             export_worker_task,
+            reconciliation_worker_task,
             return_exceptions=True,
         )
         main_logger.info("application_shutdown")

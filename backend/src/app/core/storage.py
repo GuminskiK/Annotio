@@ -6,6 +6,7 @@ import zipfile
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import boto3
 from botocore.config import Config
@@ -115,14 +116,30 @@ class ObjectStorage:
             endpoint_url=endpoint,
             **credentials,
         )
+        public_endpoint = urlsplit(settings.S3_PUBLIC_ENDPOINT_URL)
+        self._public_path_prefix = public_endpoint.path.rstrip("/")
         self.presign_client = boto3.client(
             "s3",
-            endpoint_url=settings.S3_PUBLIC_ENDPOINT_URL,
+            endpoint_url=urlunsplit(
+                (public_endpoint.scheme, public_endpoint.netloc, "", "", "")
+            ),
             **credentials,
         )
         self.bucket = settings.MINIO_BUCKET
         self._bucket_ready = False
         self._bucket_lock = threading.Lock()
+
+    def _public_url(self, url: str) -> str:
+        parts = urlsplit(url)
+        return urlunsplit(
+            (
+                parts.scheme,
+                parts.netloc,
+                self._public_path_prefix + parts.path,
+                parts.query,
+                parts.fragment,
+            )
+        )
 
     def _ensure_bucket_sync(self) -> None:
         with self._bucket_lock:
@@ -385,7 +402,7 @@ class ObjectStorage:
         part_number: int,
         expires_in_seconds: int | None = None,
     ) -> str:
-        return await asyncio.to_thread(
+        url = await asyncio.to_thread(
             self.presign_client.generate_presigned_url,
             "upload_part",
             Params={
@@ -399,6 +416,7 @@ class ObjectStorage:
                 settings.S3_PRESIGNED_URL_TTL_SECONDS,
             ),
         )
+        return self._public_url(url)
 
     async def list_uploaded_parts(
         self,
@@ -483,21 +501,27 @@ class ObjectStorage:
         self,
         object_name: str,
         expires_in_seconds: int | None = None,
+        content_disposition: str = "inline",
+        cache_control: str | None = None,
     ) -> str:
         await self.ensure_bucket()
-        return await asyncio.to_thread(
+        params = {
+            "Bucket": self.bucket,
+            "Key": object_name,
+            "ResponseContentDisposition": content_disposition,
+        }
+        if cache_control is not None:
+            params["ResponseCacheControl"] = cache_control
+        url = await asyncio.to_thread(
             self.presign_client.generate_presigned_url,
             "get_object",
-            Params={
-                "Bucket": self.bucket,
-                "Key": object_name,
-                "ResponseContentDisposition": "inline",
-            },
+            Params=params,
             ExpiresIn=min(
                 expires_in_seconds or settings.S3_PRESIGNED_URL_TTL_SECONDS,
                 settings.S3_PRESIGNED_URL_TTL_SECONDS,
             ),
         )
+        return self._public_url(url)
 
 
 object_storage = ObjectStorage()

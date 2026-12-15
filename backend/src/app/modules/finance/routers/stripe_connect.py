@@ -1,5 +1,6 @@
 import stripe
 from fastapi import APIRouter, HTTPException, Request
+
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
 from src.app.deps.dbs import db_session
@@ -25,12 +26,11 @@ webhook_router = APIRouter(prefix="/stripe", tags=["stripe-webhooks"])
 async def get_stripe_connect_status(session: db_session, user: WorkerUser):
     status = {
         "enabled": settings.STRIPE_CONNECT_ENABLED,
+        "manual_test_mode": settings.MANUAL_PAYMENT_TEST_MODE and not settings.STRIPE_CONNECT_ENABLED,
         "connected": False,
         "payouts_enabled": False,
         "currently_due": [],
-        "admin_approval_threshold": str(
-            settings.MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL
-        ),
+        "max_payment_operation_amount": str(settings.MAX_PAYMENT_OPERATION_AMOUNT),
     }
     if not settings.STRIPE_CONNECT_ENABLED:
         return status
@@ -89,12 +89,19 @@ async def receive_stripe_webhook(request: Request, session: db_session):
     if not isinstance(event_type, str):
         raise HTTPException(status_code=400, detail="Invalid Stripe event")
 
-    if event_type.startswith("checkout.session."):
+    if event_type in {
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+        "checkout.session.async_payment_failed",
+        "checkout.session.expired",
+    }:
         checkout = event.get("data", {}).get("object")
         if checkout is None:
             raise HTTPException(status_code=400, detail="Invalid Stripe checkout event")
         handled = await handle_stripe_checkout_event(session, event_type, checkout)
-        return {"received": True, "handled": handled}
+        if not handled:
+            raise HTTPException(status_code=503, detail="Stripe event could not be reconciled")
+        return {"received": True, "handled": True}
 
     logger.info("stripe_webhook_event_ignored", event_type=event_type)
     return {"received": True, "handled": False}

@@ -2,9 +2,10 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse
 from sqlmodel import SQLModel
 
+from src.app.core.config import settings
 from src.app.core.exceptions import ConflictException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
@@ -15,12 +16,12 @@ from src.app.modules.tasks.services.export import (
     fetch_task_export_bundle,
 )
 from src.app.modules.tasks.services.export_jobs import (
+    confirm_export_download,
     create_campaign_export_job,
     create_task_export_job,
     get_user_export_job,
     list_user_export_jobs,
     mark_assignments_downloaded,
-    mark_export_job_downloaded,
     retry_user_export_job,
 )
 
@@ -140,7 +141,6 @@ async def download_export_job(
     job_id: UUID,
     user: RequesterIntegrationUser,
     session: db_session,
-    background_tasks: BackgroundTasks,
 ):
     job = await get_user_export_job(session, job_id, user.user_id)
     if (
@@ -151,16 +151,28 @@ async def download_export_job(
     ):
         raise ConflictException("This export is not ready or has expired")
 
-    background_tasks.add_task(mark_export_job_downloaded, job.id, user.user_id)
-    headers = {
-        "Content-Disposition": f'attachment; filename="annotio-export-{job.id}.zip"',
-        "Cache-Control": "no-store",
-    }
-    if job.size_bytes is not None:
-        headers["Content-Length"] = str(job.size_bytes)
-    return StreamingResponse(
-        object_storage.stream_download(job.storage_path),
-        media_type="application/zip",
-        headers=headers,
-        background=background_tasks,
+    remaining = int(
+        (_as_utc(job.expires_at) - datetime.now(timezone.utc)).total_seconds()
     )
+    if remaining <= 0:
+        raise ConflictException("This export is not ready or has expired")
+    url = await object_storage.presigned_download_url(
+        job.storage_path,
+        expires_in_seconds=min(remaining, settings.S3_PRESIGNED_URL_TTL_SECONDS),
+        content_disposition=f'attachment; filename="annotio-export-{job.id}.zip"',
+        cache_control="no-store",
+    )
+    return RedirectResponse(
+        url,
+        status_code=307,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/jobs/{job_id}/confirm", response_model=ExportJobRead)
+async def confirm_export_job(
+    job_id: UUID,
+    user: RequesterIntegrationUser,
+    session: db_session,
+):
+    return await confirm_export_download(session, job_id, user.user_id)

@@ -74,7 +74,10 @@ SeaweedFS requires them so unauthenticated S3 requests are rejected.
 
 `S3_PUBLIC_ENDPOINT_URL` must be the browser-reachable URL ending in `/s3`
 (default `https://localhost/s3`). Backend requests use the internal
-`seaweedfs:8333` endpoint. The SeaweedFS data volume is named `seaweed_data`.
+`seaweedfs:8333` endpoint. The public endpoint's path prefix must be stripped by
+the reverse proxy before forwarding to S3: URLs are signed for the forwarded
+path and then prefixed for the browser. The SeaweedFS data volume is named
+`seaweed_data`.
 
 ## Upload and playback
 
@@ -86,7 +89,28 @@ After creating tasks, the task wizard also saves a per-user recovery record. If
 the upload is interrupted, reopening the wizard prompts for the same files and
 continues on the existing task IDs instead of creating duplicates.
 The default per-file limit is 5 GiB; task resource and response quotas are
-configured separately in backend settings.
+configured separately in backend settings. Part URLs are requested immediately
+before a batch of up to four parts, and transient part failures are retried once
+with a fresh URL. The Nginx `/s3/` request-body limit is 24 MiB; adjust it if
+`S3_MULTIPART_PART_SIZE_BYTES` is raised beyond that limit.
+
+## ZIP exports
+
+The backend worker builds the ZIP by streaming response files from and back to
+SeaweedFS. Download requests authenticate with a session or requester API key,
+then redirect to a short-lived S3 URL; the ZIP bytes no longer pass through the
+backend. The URL is valid for at most one hour and no longer than the archive's
+remaining lifetime. Treat the URL as a credential. The `/s3/` Nginx access log
+is disabled to avoid recording its signed query parameters.
+
+Archives remain available after confirmation until expiry: one hour for ZIPs
+up to 1 GiB, six hours up to 10 GiB, and 24 hours for larger ZIPs. A client
+must call `POST /api/export/jobs/{id}/confirm` after downloading to mark the
+included answers as downloaded for the "only new" filter. Issuing a URL does
+not mark them downloaded. Confirmation is an assertion by the client, not
+proof that the full transfer completed. Expired archives can be generated again.
+Range requests can be attempted against the S3 URL while it is valid; obtaining
+a new URL does not itself guarantee that a browser resumes an existing download.
 
 In the task wizard, selected files remain in the browser until task creation is
 submitted. Removing a selected file therefore does not leave an object in

@@ -36,7 +36,6 @@ import AdminMonitoring from './pages/dashboard/Admin/AdminMonitoring.tsx';
 import AdminRanking from './pages/dashboard/Admin/AdminRanking.tsx';
 import WalletPage from './pages/finance/WalletPage.tsx';
 import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
-import AdminPaymentOperations from './pages/dashboard/Admin/AdminPaymentOperations.tsx';
 import AuditorReviewQueuePage from './pages/tasks/AuditorReviewQueuePage.tsx';
 import RoleLandingRedirect from './components/RoleLandingRedirect.tsx';
 import ExportJobsPage from './pages/exports/ExportJobsPage.tsx';
@@ -93,7 +92,6 @@ const App = () => {
               <Route path="monitoring" element={<AdminMonitoring />} />
               <Route path="privacy" element={<AdminPrivacy />} />
               <Route path="ranking" element={<AdminRanking />} />
-              <Route path="payment-operations" element={<AdminPaymentOperations />} />
             </Route>
 
             <Route path="/user" element={<UserProfile />}>

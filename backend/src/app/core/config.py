@@ -57,14 +57,17 @@ class Settings(BaseSettings):
     ACTIVATE_TOKEN_EXPIRE_DAYS: int = 7
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
 
-    MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL: Decimal = Field(
+    MAX_PAYMENT_OPERATION_AMOUNT: Decimal = Field(
         default=Decimal("200.00"),
-        ge=0,
+        gt=0,
+        decimal_places=2,
     )
     STRIPE_CONNECT_ENABLED: bool = False
+    MANUAL_PAYMENT_TEST_MODE: bool = False
     STRIPE_SECRET_KEY: SecretStr = SecretStr("")
     STRIPE_WEBHOOK_SECRET: SecretStr = SecretStr("")
     STRIPE_API_VERSION: str = "2026-11-18.endive"
+    STRIPE_RECONCILIATION_INTERVAL_SECONDS: int = Field(default=60, gt=0)
 
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
@@ -139,6 +142,8 @@ class Settings(BaseSettings):
             if len(email_key) != 32:
                 raise ValueError("EMAIL_ENCRYPTION_KEY must decode to 32 bytes")
         if self.STRIPE_CONNECT_ENABLED:
+            if self.MANUAL_PAYMENT_TEST_MODE:
+                raise ValueError("Manual test payments cannot be enabled together with Stripe")
             if not self.STRIPE_SECRET_KEY.get_secret_value().startswith("sk_test_"):
                 raise ValueError("Stripe Connect is currently restricted to test-mode API keys")
             if not self.STRIPE_WEBHOOK_SECRET.get_secret_value():

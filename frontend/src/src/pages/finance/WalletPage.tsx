@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
+import axios from "axios";
 import { useAuth } from "@/context/AuthContext";
 import {
   createPaymentOperation,
@@ -19,9 +20,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { clearPaymentAttempt, paymentAttemptKey, paymentAttemptStorageKey } from "@/api/paymentIdempotency";
 
 const money = (amount: string | number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "PLN" }).format(Number(amount));
+
+function clearOperationAttempt(operation: PaymentOperation) {
+  if (!operation.idempotency_key) return;
+  clearPaymentAttempt(
+    localStorage,
+    paymentAttemptStorageKey(operation.user_id, operation.type, Number(operation.amount).toFixed(2)),
+    operation.idempotency_key,
+  );
+}
 
 export default function WalletPage() {
   const { user } = useAuth();
@@ -72,24 +83,39 @@ export default function WalletPage() {
       toast.error("Deposits are only available to requesters.");
       return;
     }
+    if (!user?.id) return;
+    if (connectStatus && parsedAmount > Number(connectStatus.max_payment_operation_amount)) {
+      toast.error(`The maximum per operation is ${money(connectStatus.max_payment_operation_amount)}.`);
+      return;
+    }
     setSubmitting(true);
     try {
-      const operation = await createPaymentOperation(type, parsedAmount.toFixed(2));
+      const normalizedAmount = parsedAmount.toFixed(2);
+      const { key, storageKey } = paymentAttemptKey(
+        localStorage, user.id, type, normalizedAmount, () => crypto.randomUUID(),
+      );
+      const operation = await createPaymentOperation(type, normalizedAmount, key);
+      clearPaymentAttempt(localStorage, storageKey, key);
       setAmount("");
       if (operation.checkout_url) {
         window.location.assign(operation.checkout_url);
         return;
       }
-      if (operation.requires_admin_approval) {
-        toast.success("Your request is waiting for administrator approval.");
-      } else if (operation.status === "COMPLETED") {
-        toast.success("Your withdrawal was transferred to your Stripe payout account.");
+      if (operation.status === "COMPLETED") {
+        toast.success(operation.provider === "manual"
+          ? "Test payment completed."
+          : "Your withdrawal was transferred to your Stripe payout account.");
+      } else if (operation.status === "FAILED") {
+        toast.error("This payment operation failed.");
       } else {
         toast.success("Your payment request has been created.");
       }
       await loadWalletData();
-    } catch {
-      toast.error("Could not submit your request. Check your balance and try again.");
+    } catch (error) {
+      const detail = axios.isAxiosError(error) && typeof error.response?.data?.detail === "string"
+        ? error.response.data.detail
+        : "Could not submit your request. Retry the same amount to safely resume it.";
+      toast.error(detail);
       await loadWalletData();
     } finally {
       setSubmitting(false);
@@ -111,9 +137,11 @@ export default function WalletPage() {
         const checkout = operation.checkout_url
           ? operation
           : await startPaymentCheckout(operation.id);
+        clearOperationAttempt(operation);
         if (checkout.checkout_url) window.location.assign(checkout.checkout_url);
       } else {
         await processStripeWithdrawal(operation.id);
+        clearOperationAttempt(operation);
         toast.success("Your withdrawal was transferred to your Stripe payout account.");
         await loadWalletData();
       }
@@ -148,7 +176,6 @@ export default function WalletPage() {
             </p>
             <p className="text-xs text-muted-foreground">
               Stripe hosts identity and bank-detail verification. You do not need a Stripe Dashboard login.
-              Requests above {money(connectStatus.admin_approval_threshold)} require administrator approval.
             </p>
             {!connectStatus.payouts_enabled && (
               <Button onClick={() => void connectPayoutAccount()}>
@@ -161,6 +188,13 @@ export default function WalletPage() {
       <Card>
         <CardHeader><CardTitle>New deposit or withdrawal</CardTitle></CardHeader>
         <CardContent>
+          {connectStatus && (
+            <p className="mb-3 text-sm text-muted-foreground">
+              Maximum per operation: {money(connectStatus.max_payment_operation_amount)}.
+              {connectStatus.manual_test_mode && " Test mode: no real money is transferred."}
+              {!connectStatus.enabled && !connectStatus.manual_test_mode && " Payments are not configured."}
+            </p>
+          )}
           <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(event) => void submitOperation(event)}>
             <select
               className="h-9 rounded-md border bg-background px-3 text-sm"
@@ -173,13 +207,14 @@ export default function WalletPage() {
             <Input
               type="number"
               min="0.01"
+              max={connectStatus?.max_payment_operation_amount}
               step="0.01"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               placeholder="Amount (PLN)"
               required
             />
-            <Button type="submit" disabled={submitting}>{submitting ? "Submitting..." : "Submit"}</Button>
+            <Button type="submit" disabled={submitting || !connectStatus || (!connectStatus.enabled && !connectStatus.manual_test_mode)}>{submitting ? "Submitting..." : "Submit"}</Button>
           </form>
         </CardContent>
       </Card>
@@ -192,11 +227,10 @@ export default function WalletPage() {
             <div key={operation.id} className="flex flex-wrap justify-between gap-2 rounded-md border p-3 text-sm">
               <span>{operation.type === "DEPOSIT" ? "Deposit" : "Withdrawal"} · {money(operation.amount)}</span>
               <span className="text-muted-foreground">
-                {new Date(operation.created_at).toLocaleString("en-US")} · {operation.status === "PENDING" ? operation.requires_admin_approval ? "Awaiting approval" : "Pending" : operation.status === "COMPLETED" ? "Completed" : operation.provider === "manual" ? "Rejected" : "Failed"}
+                {new Date(operation.created_at).toLocaleString("en-US")} · {operation.status === "PENDING" ? "Pending" : operation.status === "COMPLETED" ? "Completed" : "Failed"}
               </span>
               {operation.status === "PENDING" &&
-                operation.provider === "stripe" &&
-                !operation.requires_admin_approval && (
+                operation.provider === "stripe" && (
                   <Button
                     size="sm"
                     variant="outline"

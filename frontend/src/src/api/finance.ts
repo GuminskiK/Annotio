@@ -25,8 +25,8 @@ export type PaymentOperation = {
   type: "DEPOSIT" | "WITHDRAWAL";
   status: "PENDING" | "COMPLETED" | "FAILED";
   provider: string;
-  requires_admin_approval: boolean;
   provider_reference: string | null;
+  idempotency_key: string | null;
   checkout_url: string | null;
   created_at: string;
   completed_at: string | null;
@@ -34,10 +34,11 @@ export type PaymentOperation = {
 
 export type StripeConnectStatus = {
   enabled: boolean;
+  manual_test_mode: boolean;
   connected: boolean;
   payouts_enabled: boolean;
   currently_due: string[];
-  admin_approval_threshold: string;
+  max_payment_operation_amount: string;
 };
 
 export async function getWallet(): Promise<Wallet> {
@@ -55,12 +56,13 @@ export async function getMyPaymentOperations(): Promise<PaymentOperation[]> {
 export async function createPaymentOperation(
   type: PaymentOperation["type"],
   amount: string,
+  idempotencyKey: string,
 ): Promise<PaymentOperation> {
   return (
     await api.post<PaymentOperation>(
       "/api/payment-operations",
       { type, amount },
-      { headers: { "Idempotency-Key": crypto.randomUUID() } },
+      { headers: { "Idempotency-Key": idempotencyKey } },
     )
   ).data;
 }
@@ -83,20 +85,4 @@ export async function processStripeWithdrawal(operationId: string): Promise<Paym
   return (
     await api.post<PaymentOperation>(`/api/payment-operations/${operationId}/process`)
   ).data;
-}
-
-export async function getPendingPaymentOperations(): Promise<PaymentOperation[]> {
-  return (await api.get<PaymentOperation[]>("/api/payment-operations/pending")).data;
-}
-
-export async function approvePaymentOperation(operationId: string): Promise<PaymentOperation> {
-  return (
-    await api.post<PaymentOperation>(`/api/payment-operations/${operationId}/complete`, {
-      provider_reference: `admin-approved-${operationId}`,
-    })
-  ).data;
-}
-
-export async function rejectPaymentOperation(operationId: string): Promise<PaymentOperation> {
-  return (await api.post<PaymentOperation>(`/api/payment-operations/${operationId}/reject`)).data;
 }

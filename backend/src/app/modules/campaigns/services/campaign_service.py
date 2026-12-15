@@ -700,13 +700,21 @@ async def resume_campaign(
         ),
         start=Decimal(0),
     )
-    if required_budget > 0:
+    additional_budget = required_budget - Decimal(campaign.locked_budget)
+    if additional_budget > 0:
         await lock_funds(
             session=session,
             user_id=campaign.requester_id,
-            amount=required_budget,
+            amount=additional_budget,
             description=f"Lock funds for resumed campaign {campaign.id}",
             commit=False,
+        )
+    elif additional_budget < 0:
+        await _release_campaign_budget_to(
+            session,
+            campaign,
+            required_budget,
+            f"Release excess funds for resumed campaign {campaign.id}",
         )
     campaign.status = CampaignStatus.ACTIVE
     campaign.locked_budget = required_budget

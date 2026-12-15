@@ -549,6 +549,42 @@ async def test_ending_campaign_finishes_after_open_assignment_is_settled(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("initial_balance", ["5.00", "10.00"])
+async def test_resume_reuses_reserved_budget_for_open_assignment(
+    requester_client,
+    requester_user,
+    db_session,
+    initial_balance,
+):
+    wallet = await db_session.get(Wallet, requester_user.id)
+    assert wallet is not None
+    wallet.available_balance = Decimal(initial_balance)
+    await db_session.commit()
+    campaign_id = requester_client.post("/campaigns", json=campaign_payload()).json()["id"]
+    task = requester_client.post(
+        "/tasks", json=task_payload(campaign_id, reward="2.50", required_assignments=2)
+    )
+    assert task.status_code == 201
+    assert requester_client.patch(f"/campaigns/{campaign_id}/activate").status_code == 200
+    db_session.add(TaskAssignment(
+        task_id=UUID(task.json()["id"]),
+        worker_id=requester_user.id,
+        status=TaskAssignmentStatus.RESERVED,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=20),
+    ))
+    await db_session.commit()
+    assert requester_client.patch(f"/campaigns/{campaign_id}/pause").status_code == 200
+    await db_session.refresh(wallet)
+    assert wallet.locked_balance == Decimal("2.50")
+    response = requester_client.patch(f"/campaigns/{campaign_id}/resume")
+    assert response.status_code == 200
+    assert Decimal(response.json()["locked_budget"]) == Decimal("5.00")
+    await db_session.refresh(wallet)
+    assert wallet.locked_balance == Decimal("5.00")
+    assert wallet.available_balance == Decimal(initial_balance) - Decimal("5.00")
+
+
+@pytest.mark.asyncio
 async def test_resume_only_relocks_budget_for_uncompleted_assignments(
     requester_client,
     requester_user,

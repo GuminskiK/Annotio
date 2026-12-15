@@ -6,7 +6,6 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.auth.models.Users import User
 from src.app.modules.finance.models.Wallet import Wallet
-from src.app.core.config import settings
 from src.app.core.exceptions import BadRequestException, UserNotFoundException, WalletNotFoundException, CampaignNotFoundException
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.utils.finance_utils import (
@@ -71,7 +70,6 @@ async def record_withdrawal(
     reference_id: UUID | None = None,
     description: str | None = None,
     commit: bool = True,
-    approved_over_limit: bool = False,
 ) -> Transaction:
     """Debit a wallet after a trusted payment confirmation."""
     amount = _validate_amount(amount)
@@ -91,12 +89,6 @@ async def record_withdrawal(
 
     if wallet.available_balance < amount:
         raise BadRequestException("Insufficient available balance")
-
-    if (
-        amount > Decimal(str(settings.MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL))
-        and not approved_over_limit
-    ):
-        raise BadRequestException("Withdrawal amount exceeds the maximum allowed without approval")
 
     wallet.available_balance -= amount
 

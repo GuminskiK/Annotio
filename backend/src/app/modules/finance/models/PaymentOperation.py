@@ -24,7 +24,7 @@ class PaymentOperation(SQLModel, table=True):
     type: PaymentOperationType
     status: PaymentOperationStatus = Field(default=PaymentOperationStatus.PENDING)
     provider: str = Field(default="manual", max_length=50)
-    requires_admin_approval: bool = Field(default=True)
+    requires_admin_approval: bool = Field(default=False)
     provider_reference: str | None = Field(default=None, unique=True, index=True)
     checkout_url: str | None = Field(default=None, max_length=2048)
     idempotency_key: str | None = Field(default=None, unique=True, index=True)
@@ -44,16 +44,8 @@ class PaymentOperationRead(SQLModel):
     type: PaymentOperationType
     status: PaymentOperationStatus
     provider: str
-    requires_admin_approval: bool
     provider_reference: str | None
+    idempotency_key: str | None
     checkout_url: str | None
     created_at: datetime
     completed_at: datetime | None
-
-
-class PaymentOperationAdminRead(PaymentOperationRead):
-    username: str
-
-
-class PaymentOperationComplete(SQLModel):
-    provider_reference: str | None = None

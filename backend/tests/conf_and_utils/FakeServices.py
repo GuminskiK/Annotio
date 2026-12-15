@@ -103,6 +103,8 @@ class FakeObjectStorage:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.presigned_download_ttls: list[int | None] = []
+        self.presigned_download_dispositions: list[str] = []
+        self.presigned_download_cache_controls: list[str | None] = []
         self.multipart_uploads: dict[
             str, tuple[str, str, dict[int, tuple[bytes, str]]]
         ] = {}
@@ -245,8 +247,12 @@ class FakeObjectStorage:
         self,
         object_name: str,
         expires_in_seconds: int | None = None,
+        content_disposition: str = "inline",
+        cache_control: str | None = None,
     ) -> str:
         self.presigned_download_ttls.append(expires_in_seconds)
+        self.presigned_download_dispositions.append(content_disposition)
+        self.presigned_download_cache_controls.append(cache_control)
         return f"https://storage.local/{object_name}"
 
 

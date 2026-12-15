@@ -196,6 +196,15 @@ function getFileContentType(file: File): string {
   return contentTypes[extension || ""] || "application/octet-stream";
 }
 
+class UploadPartError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function uploadPart(url: string, blob: Blob, onProgress: (loaded: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -205,9 +214,9 @@ function uploadPart(url: string, blob: Blob, onProgress: (loaded: number) => voi
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else reject(new Error(`Part upload failed with status ${xhr.status}`));
+      else reject(new UploadPartError(`Part upload failed with status ${xhr.status}`, xhr.status));
     };
-    xhr.onerror = () => reject(new Error("Part upload failed due to a network error"));
+    xhr.onerror = () => reject(new UploadPartError("Part upload failed due to a network error", 0));
     xhr.onabort = () => reject(new Error("Part upload was canceled"));
     xhr.send(blob);
   });
@@ -290,69 +299,72 @@ async function uploadResumableFile(
   }
   onProgress((uploadedBytes / file.size) * 100);
 
-  for (let offset = 0; offset < pendingParts.length; offset += 32) {
-    const batch = pendingParts.slice(offset, offset + 32);
+  const pendingLoaded = new Map<number, number>();
+  const updateProgress = () => {
+    const pendingBytes = Array.from(pendingLoaded.values()).reduce(
+      (sum, current) => sum + current,
+      0,
+    );
+    onProgress(Math.min(100, ((uploadedBytes + pendingBytes) / file.size) * 100));
+  };
+  for (let offset = 0; offset < pendingParts.length; offset += 4) {
+    const batch = pendingParts.slice(offset, offset + 4);
+    const prepared = await Promise.all(
+      batch.map(async (partNumber) => {
+        const start = (partNumber - 1) * upload.part_size_bytes;
+        const part = file.slice(start, Math.min(start + upload.part_size_bytes, file.size));
+        const hash = await hashPart(part);
+        return { partNumber, part, hash };
+      }),
+    );
     const urlsResponse = await api.post<{ parts: { part_number: number; url: string }[] }>(
       `/api/uploads/${upload.id}/part-urls`,
       { part_numbers: batch },
     );
-    const urlByPart = new Map(
-      urlsResponse.data.parts.map((part) => [part.part_number, part.url]),
-    );
-    let nextIndex = 0;
-    const batchLoaded = new Map<number, number>();
-    const workers = Array.from(
-      { length: Math.min(4, batch.length) },
-      async () => {
-        while (nextIndex < batch.length) {
-          const index = nextIndex;
-          nextIndex += 1;
-          const partNumber = batch[index];
-          const start = (partNumber - 1) * upload.part_size_bytes;
-          const part = file.slice(
-            start,
-            Math.min(start + upload.part_size_bytes, file.size),
-          );
-          const hash = await hashPart(part);
-          const url = urlByPart.get(partNumber);
-          if (!url) throw new Error("The server did not return a URL for an upload part.");
-          await uploadPart(url, part, (loaded) => {
-            batchLoaded.set(partNumber, loaded);
-            const batchUploaded = Array.from(batchLoaded.values()).reduce(
-              (sum, current) => sum + current,
-              0,
+    const urls = new Map(urlsResponse.data.parts.map((entry) => [entry.part_number, entry.url]));
+    const results = await Promise.allSettled(
+      prepared.map(async ({ partNumber, part, hash }) => {
+        let url = urls.get(partNumber);
+        if (!url) throw new Error("The server did not return a URL for an upload part.");
+        for (let attempt = 0; ; attempt += 1) {
+          pendingLoaded.set(partNumber, 0);
+          updateProgress();
+          try {
+            await uploadPart(url, part, (loaded) => {
+              pendingLoaded.set(partNumber, loaded);
+              updateProgress();
+            });
+            break;
+          } catch (error) {
+            if (
+              attempt >= 1 ||
+              !(error instanceof UploadPartError) ||
+              (error.status !== 0 && error.status !== 403 && error.status < 500)
+            ) {
+              throw error;
+            }
+            const refreshed = await api.post<{ parts: { part_number: number; url: string }[] }>(
+              `/api/uploads/${upload.id}/part-urls`,
+              { part_numbers: [partNumber] },
             );
-            onProgress(
-              Math.min(
-                100,
-                ((uploadedBytes + batchUploaded) / file.size) * 100,
-              ),
-            );
-          });
-          hashes[String(partNumber)] = hash;
-          localStorage.setItem(partHashesKey(clientUploadId), JSON.stringify(hashes));
-          batchLoaded.set(partNumber, part.size);
-          const batchUploaded = Array.from(batchLoaded.values()).reduce(
-            (sum, current) => sum + current,
-            0,
-          );
-          onProgress(((uploadedBytes + batchUploaded) / file.size) * 100);
+            url = refreshed.data.parts.find((entry) => entry.part_number === partNumber)?.url;
+            if (!url) throw new Error("The server did not return a URL for an upload part.");
+          }
         }
-      },
+        hashes[String(partNumber)] = hash;
+        localStorage.setItem(partHashesKey(clientUploadId), JSON.stringify(hashes));
+        pendingLoaded.set(partNumber, part.size);
+        updateProgress();
+      }),
     );
-    const workerResults = await Promise.allSettled(workers);
-    const failedWorker = workerResults.find(
+    const failed = results.find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
-    if (failedWorker) {
-      throw failedWorker.reason instanceof Error
-        ? failedWorker.reason
+    if (failed) {
+      throw failed.reason instanceof Error
+        ? failed.reason
         : new Error("A multipart upload part failed.");
     }
-    uploadedBytes += Array.from(batchLoaded.values()).reduce(
-      (sum, current) => sum + current,
-      0,
-    );
   }
 
   const completed = await api.post<UploadResult>(
@@ -595,6 +607,10 @@ export async function listExportJobs(): Promise<ExportJob[]> {
 
 export async function retryExportJob(jobId: string): Promise<ExportJob> {
   return (await api.post<ExportJob>(`/api/export/jobs/${jobId}/retry`)).data;
+}
+
+export async function confirmExportJob(jobId: string): Promise<ExportJob> {
+  return (await api.post<ExportJob>(`/api/export/jobs/${jobId}/confirm`)).data;
 }
 
 export function downloadExportJob(jobId: string): void {

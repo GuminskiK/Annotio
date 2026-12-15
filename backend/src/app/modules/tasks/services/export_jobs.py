@@ -23,7 +23,6 @@ from src.app.modules.tasks.services.export import (
 )
 
 logger = get_logger(__name__)
-EXPORT_ARCHIVE_TTL_SECONDS = 60 * 60
 EXPORT_STATUS_QUEUED = "QUEUED"
 EXPORT_STATUS_PROCESSING = "PROCESSING"
 EXPORT_STATUS_READY = "READY"
@@ -34,6 +33,14 @@ EXPORT_STATUS_EXPIRED = "EXPIRED"
 
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _archive_ttl(size_bytes: int) -> timedelta:
+    if size_bytes <= 1024**3:
+        return timedelta(hours=1)
+    if size_bytes <= 10 * 1024**3:
+        return timedelta(hours=6)
+    return timedelta(hours=24)
 
 
 async def create_task_export_job(
@@ -159,58 +166,35 @@ async def mark_assignments_downloaded(assignment_ids: list[str]) -> None:
         await session.commit()
 
 
-async def mark_export_job_downloaded(job_id: UUID, user_id: UUID) -> None:
-    async with db_deps.AsyncSessionLocal() as session:
-        result = await session.exec(
-            select(ExportJob)
-            .where(
-                ExportJob.id == job_id,
-                ExportJob.user_id == user_id,
-                ExportJob.status == EXPORT_STATUS_READY,
-            )
-            .with_for_update()
-        )
-        job = result.one_or_none()
-        if job is None:
-            return
-        job.status = EXPORT_STATUS_DOWNLOADED
+async def confirm_export_download(
+    session: AsyncSession, job_id: UUID, user_id: UUID
+) -> ExportJob:
+    result = await session.exec(
+        select(ExportJob)
+        .where(ExportJob.id == job_id, ExportJob.user_id == user_id)
+        .with_for_update()
+    )
+    job = result.one_or_none()
+    if job is None:
+        raise ConflictException("Export job not found")
+    if job.status not in {EXPORT_STATUS_READY, EXPORT_STATUS_EXPIRED}:
+        raise ConflictException("This export cannot be confirmed")
+    if job.downloaded_at is None:
         job.downloaded_at = datetime.now(timezone.utc)
-        job.progress_percentage = 100
-        assignment_ids = list(job.assignment_ids_json)
-        storage_path = job.storage_path
         session.add(job)
         await session.exec(
             update(TaskAssignment)
             .where(
                 col(TaskAssignment.id).in_(
-                    [UUID(assignment_id) for assignment_id in assignment_ids]
+                    [UUID(assignment_id) for assignment_id in job.assignment_ids_json]
                 ),
                 cast(Any, TaskAssignment.status) == TaskAssignmentStatus.ACCEPTED,
             )
             .values(downloaded=True)
         )
         await session.commit()
-
-    if storage_path:
-        try:
-            await object_storage.delete(storage_path)
-            async with db_deps.AsyncSessionLocal() as session:
-                result = await session.exec(
-                    select(ExportJob).where(ExportJob.id == job_id)
-                )
-                current_job = result.one_or_none()
-                if (
-                    current_job is not None
-                    and current_job.status == EXPORT_STATUS_DOWNLOADED
-                ):
-                    current_job.storage_path = None
-                    session.add(current_job)
-                    await session.commit()
-        except Exception:
-            logger.exception(
-                "export_archive_delete_failed_after_download",
-                export_job_id=str(job_id),
-            )
+        await session.refresh(job)
+    return job
 
 
 async def _update_job(
@@ -314,8 +298,7 @@ async def process_next_export_job() -> bool:
             progress=100,
             storage_path=archive_path,
             size_bytes=size_bytes,
-            expires_at=datetime.now(timezone.utc)
-            + timedelta(seconds=EXPORT_ARCHIVE_TTL_SECONDS),
+            expires_at=datetime.now(timezone.utc) + _archive_ttl(size_bytes),
         )
         logger.info(
             "export_archive_ready",

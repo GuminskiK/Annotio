@@ -75,12 +75,6 @@ export default function AdminPanel() {
                         >
                             Retention and anonymization
                         </Button>
-                        <Button
-                            variant={isActive('payment-operations') ? 'default' : 'outline'}
-                            onClick={() => navigate('/admin/payment-operations')}
-                        >
-                            Payment operations
-                        </Button>
                     </CardContent>
                 </Card>
             </div>

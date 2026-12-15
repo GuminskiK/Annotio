@@ -18,6 +18,7 @@ from src.app.modules.finance.models.PaymentOperation import (
 )
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.finance.services import reconciliation_worker as reconciliation_worker_module
 from src.app.modules.monitoring.services import privacy_worker as privacy_worker_module
 from src.app.modules.tasks.services import export_jobs as export_jobs_module
 from tests.conf_and_utils.FakeServices import (
@@ -44,6 +45,7 @@ def client_factory(
     monkeypatch.setattr(quality_worker_module, "quality_worker", idle_worker)
     monkeypatch.setattr(privacy_worker_module, "privacy_worker", idle_worker)
     monkeypatch.setattr(export_jobs_module, "export_worker", idle_worker)
+    monkeypatch.setattr(reconciliation_worker_module, "reconciliation_worker", idle_worker)
 
     async def override_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
