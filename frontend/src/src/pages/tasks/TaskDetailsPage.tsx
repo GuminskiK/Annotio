@@ -20,6 +20,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { downloadJson } from "@/lib/downloadJson";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
+import { TaskDetailsEditForm } from "./TaskDetailsEditForm";
+import { TaskDetailsSummary } from "./TaskDetailsSummary";
 
 export default function TaskDetailsPage() {
   const { taskId } = useParams();
@@ -194,200 +196,9 @@ export default function TaskDetailsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <Card>
-        <CardHeader><CardTitle className="text-3xl">{String(task.data_json.instruction || "Task details")}</CardTitle></CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Reward: {task.reward}</span> 
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Time limit: {task.time_limit_minutes} min</span> 
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Required submissions: {task.required_assignments}</span> 
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Per-user limit: {task.max_assignments_per_worker ?? "Unlimited"}</span> 
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Content type: {task.task_content_type}</span> 
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Response type: {task.task_answer_type}</span>
-          <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Availability: {task.active ? "Active" : "Ended"}</span>
-          
-          {Array.isArray(task.data_json.options) && task.data_json.options.length > 0 && (
-            <div className="sm:col-span-2">
-              <ul className="list-inside list-disc">
-                {task.data_json.options.map((option, index) => <li key={index}>{String(option)}</li>)}
-              </ul>
-            </div>
-          )}
-          {task.task_answer_type === "annotation" &&
-            Array.isArray(task.data_json.annotation_labels) && (
-              <div className="sm:col-span-2">
-                <p className="mb-1 text-muted-foreground">Annotation labels</p>
-                <ul className="list-inside list-disc">
-                  {task.data_json.annotation_labels.map((label, index) => (
-                    <li key={index}>{String(label)}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          {task.task_answer_type === "questionnaire" && (
-            <div className="sm:col-span-2">
-              <p className="mb-1 text-muted-foreground">Questionnaire questions</p>
-              <ol className="list-inside list-decimal">
-                {(task.data_json.questions || []).map((question) => (
-                  <li key={question.id}>{question.prompt} ({question.answer_type})</li>
-                ))}
-              </ol>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <TaskDetailsSummary task={task} />
       {isOwner && isEditable && (
-        <Card>
-          <CardHeader><CardTitle className="text-xl">Edit task</CardTitle></CardHeader>
-          <CardContent>
-            <form className="space-y-4" onSubmit={(event) => void handleTaskUpdate(event)}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1 text-sm">
-                  <span>Reward per submission</span>
-                  <input
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    value={editForm.reward}
-                    onChange={(event) =>
-                      setEditForm((current) => ({ ...current, reward: event.target.value }))
-                    }
-                  />
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Time limit (minutes)</span>
-                  <input
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    type="number"
-                    min="1"
-                    required
-                    value={editForm.time_limit_minutes}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        time_limit_minutes: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Required submissions</span>
-                  <input
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    type="number"
-                    min="1"
-                    required
-                    value={editForm.required_assignments}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        required_assignments: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Submissions per person</span>
-                  <input
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    type="number"
-                    min="1"
-                    required={!editForm.unlimited_worker_assignments}
-                    disabled={editForm.unlimited_worker_assignments}
-                    value={editForm.max_assignments_per_worker}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        max_assignments_per_worker: event.target.value,
-                      }))
-                    }
-                  />
-                  <span className="flex items-center gap-2 pt-1">
-                    <input
-                      type="checkbox"
-                      checked={editForm.unlimited_worker_assignments}
-                      onChange={(event) =>
-                        setEditForm((current) => ({
-                          ...current,
-                          unlimited_worker_assignments: event.target.checked,
-                        }))
-                      }
-                    />
-                    Unlimited
-                  </span>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Content type</span>
-                  <select
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    value={editForm.task_content_type}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        task_content_type: event.target.value as TaskContentType,
-                      }))
-                    }
-                  >
-                    {(["text", "image", "video", "audio", "questionnaire"] as const).map(
-                      (contentType) => (
-                        <option key={contentType} value={contentType}>
-                          {contentType}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>Response type</span>
-                  <select
-                    className="h-9 w-full rounded-md border bg-background px-3"
-                    value={editForm.task_answer_type}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        task_answer_type: event.target.value as TaskAnswerType,
-                      }))
-                    }
-                  >
-                    {(
-                      [
-                        "text",
-                        "single_choice",
-                        "multiple_choice",
-                        "file",
-                        "questionnaire",
-                        "annotation",
-                      ] as const
-                    ).map((answerType) => (
-                      <option key={answerType} value={answerType}>
-                        {answerType}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className="block space-y-1 text-sm">
-                <span>Task data (JSON)</span>
-                <textarea
-                  className="min-h-48 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
-                  required
-                  value={editForm.data_json}
-                  onChange={(event) =>
-                    setEditForm((current) => ({ ...current, data_json: event.target.value }))
-                  }
-                />
-              </label>
-              <p className="text-xs text-muted-foreground">
-                If the new content type does not match uploaded files, the API rejects the update. Update the JSON
-                configuration to match the selected response type.
-              </p>
-              <Button type="submit" disabled={editPending}>
-                {editPending ? "Saving..." : "Save task"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <TaskDetailsEditForm {...{ editForm, setEditForm, editPending, handleTaskUpdate }} />
       )}
       {isOwner && (
         <Card>
@@ -431,9 +242,9 @@ export default function TaskDetailsPage() {
         </Card>
       )}
       <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Campaign:</span>{" "}
-        <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
-          {task.campaign_id}
-        </button>
+      <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
+        {task.campaign_id}
+      </button>
 
       {stats && (
         <Card>

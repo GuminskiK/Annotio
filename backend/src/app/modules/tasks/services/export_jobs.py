@@ -3,34 +3,38 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import update
 from sqlmodel import col, select
-from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
 from src.app.core.datetime_utils import as_utc
-from src.app.core.exceptions import ConflictException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_deps
 from src.app.modules.tasks.models.ExportJob import ExportJob
-from src.app.modules.tasks.models.TaskAssignments import (
-    TaskAssignment,
-    TaskAssignmentStatus,
-)
 from src.app.modules.tasks.services.export import (
     build_export_manifest,
-    fetch_campaign_export_bundle,
-    fetch_task_export_bundle,
 )
 
+from src.app.modules.tasks.services.export_job_status import (
+    EXPORT_STATUS_QUEUED as EXPORT_STATUS_QUEUED,
+    EXPORT_STATUS_PROCESSING as EXPORT_STATUS_PROCESSING,
+    EXPORT_STATUS_READY as EXPORT_STATUS_READY,
+    EXPORT_STATUS_DOWNLOADED as EXPORT_STATUS_DOWNLOADED,
+    EXPORT_STATUS_FAILED as EXPORT_STATUS_FAILED,
+    EXPORT_STATUS_EXPIRED as EXPORT_STATUS_EXPIRED,
+)
+from src.app.modules.tasks.services.export_job_requests import (
+    create_task_export_job as create_task_export_job,
+    create_campaign_export_job as create_campaign_export_job,
+    list_user_export_jobs as list_user_export_jobs,
+    get_user_export_job as get_user_export_job,
+    retry_user_export_job as retry_user_export_job,
+    mark_assignments_downloaded as mark_assignments_downloaded,
+    confirm_export_download as confirm_export_download,
+)
+
+
 logger = get_logger(__name__)
-EXPORT_STATUS_QUEUED = "QUEUED"
-EXPORT_STATUS_PROCESSING = "PROCESSING"
-EXPORT_STATUS_READY = "READY"
-EXPORT_STATUS_DOWNLOADED = "DOWNLOADED"
-EXPORT_STATUS_FAILED = "FAILED"
-EXPORT_STATUS_EXPIRED = "EXPIRED"
 
 
 def _archive_ttl(size_bytes: int) -> timedelta:
@@ -39,166 +43,6 @@ def _archive_ttl(size_bytes: int) -> timedelta:
     if size_bytes <= 10 * 1024**3:
         return timedelta(hours=6)
     return timedelta(hours=24)
-
-
-async def _create_export_job(
-    session: AsyncSession,
-    user_id: UUID,
-    assignment_ids: list[UUID],
-    new_only: bool,
-    *,
-    task_id: UUID | None = None,
-    campaign_id: UUID | None = None,
-) -> ExportJob:
-    if not assignment_ids:
-        raise ConflictException("There are no accepted responses to export")
-    job = ExportJob(
-        user_id=user_id,
-        task_id=task_id,
-        campaign_id=campaign_id,
-        new_only=new_only,
-        assignment_ids_json=[str(assignment_id) for assignment_id in assignment_ids],
-    )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job
-
-
-async def create_task_export_job(
-    session: AsyncSession,
-    task_id: UUID,
-    user_id: UUID,
-    new_only: bool,
-) -> ExportJob:
-    _, assignment_ids, _ = await fetch_task_export_bundle(
-        session,
-        task_id,
-        user_id,
-        new_only,
-    )
-    return await _create_export_job(
-        session, user_id, assignment_ids, new_only, task_id=task_id
-    )
-
-
-async def create_campaign_export_job(
-    session: AsyncSession,
-    campaign_id: UUID,
-    user_id: UUID,
-    new_only: bool,
-) -> ExportJob:
-    _, assignment_ids, _ = await fetch_campaign_export_bundle(
-        session,
-        campaign_id,
-        user_id,
-        new_only,
-    )
-    return await _create_export_job(
-        session, user_id, assignment_ids, new_only, campaign_id=campaign_id
-    )
-
-
-async def list_user_export_jobs(
-    session: AsyncSession,
-    user_id: UUID,
-) -> list[ExportJob]:
-    result = await session.exec(
-        select(ExportJob)
-        .where(ExportJob.user_id == user_id)
-        .order_by(col(ExportJob.created_at).desc())
-        .limit(100)
-    )
-    return list(result.all())
-
-
-async def get_user_export_job(
-    session: AsyncSession,
-    job_id: UUID,
-    user_id: UUID,
-) -> ExportJob:
-    result = await session.exec(
-        select(ExportJob).where(
-            ExportJob.id == job_id,
-            ExportJob.user_id == user_id,
-        )
-    )
-    job = result.one_or_none()
-    if job is None:
-        raise ConflictException("Export job not found")
-    return job
-
-
-async def retry_user_export_job(
-    session: AsyncSession,
-    job_id: UUID,
-    user_id: UUID,
-) -> ExportJob:
-    job = await get_user_export_job(session, job_id, user_id)
-    if job.status in {EXPORT_STATUS_QUEUED, EXPORT_STATUS_PROCESSING}:
-        raise ConflictException("This export is already being prepared")
-    if not job.assignment_ids_json:
-        raise ConflictException("This export has no accepted responses")
-    if job.storage_path:
-        await object_storage.delete(job.storage_path)
-    job.storage_path = None
-    job.size_bytes = None
-    job.expires_at = None
-    job.downloaded_at = None
-    job.progress_percentage = 0
-    job.error_message = None
-    job.status = EXPORT_STATUS_QUEUED
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job
-
-
-async def mark_assignments_downloaded(assignment_ids: list[str]) -> None:
-    ids = [UUID(assignment_id) for assignment_id in assignment_ids]
-    if not ids:
-        return
-    async with db_deps.AsyncSessionLocal() as session:
-        await session.exec(
-            update(TaskAssignment)
-            .where(
-                col(TaskAssignment.id).in_(ids),
-                cast(Any, TaskAssignment.status) == TaskAssignmentStatus.ACCEPTED,
-            )
-            .values(downloaded=True)
-        )
-        await session.commit()
-
-
-async def confirm_export_download(
-    session: AsyncSession, job_id: UUID, user_id: UUID
-) -> ExportJob:
-    result = await session.exec(
-        select(ExportJob)
-        .where(ExportJob.id == job_id, ExportJob.user_id == user_id)
-        .with_for_update()
-    )
-    job = result.one_or_none()
-    if job is None:
-        raise ConflictException("Export job not found")
-    if job.status not in {EXPORT_STATUS_READY, EXPORT_STATUS_EXPIRED}:
-        raise ConflictException("This export cannot be confirmed")
-    if job.downloaded_at is None:
-        job.downloaded_at = datetime.now(timezone.utc)
-        session.add(job)
-        await session.exec(
-            update(TaskAssignment)
-            .where(
-                col(TaskAssignment.id).in_(
-                    [UUID(assignment_id) for assignment_id in job.assignment_ids_json]
-                ),
-                cast(Any, TaskAssignment.status) == TaskAssignmentStatus.ACCEPTED,
-            )
-            .values(downloaded=True)
-        )
-        await session.commit()
-        await session.refresh(job)
-    return job
 
 
 async def _update_job(

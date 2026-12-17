@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -15,7 +15,6 @@ from src.app.modules.finance.models.PaymentOperation import (
     PaymentOperationStatus,
     PaymentOperationType,
 )
-from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.services.stripe_connect_service import (
     create_checkout_session,
     create_connected_transfer,
@@ -24,10 +23,19 @@ from src.app.modules.finance.services.stripe_connect_service import (
 )
 from src.app.modules.finance.services.transaction_service import (
     lock_funds,
-    record_deposit,
-    record_withdrawal,
 )
 from src.app.modules.finance.utils.finance_utils import _validate_amount
+
+from src.app.modules.finance.services.payment_reservation import (
+    _reservation_reference,
+    _settle_withdrawal_reservation,
+)
+from src.app.modules.finance.services.payment_manual import (
+    complete_payment_operation as complete_payment_operation,
+)
+from src.app.modules.finance.services.payment_checkout_events import (
+    handle_stripe_checkout_event as handle_stripe_checkout_event,
+)
 
 logger = get_logger(__name__)
 
@@ -35,12 +43,13 @@ logger = get_logger(__name__)
 def _ensure_safe_stripe_retry(operation: PaymentOperation) -> None:
     created_at = as_utc(operation.created_at)
     if datetime.now(timezone.utc) - created_at >= timedelta(hours=23):
-        logger.error("stripe_operation_requires_manual_reconciliation", operation_id=str(operation.id))
-        raise BadRequestException("Payment requires manual reconciliation before retrying")
-
-
-def _reservation_reference(operation_id: UUID) -> UUID:
-    return uuid5(NAMESPACE_URL, f"payment-operation-reservation:{operation_id}")
+        logger.error(
+            "stripe_operation_requires_manual_reconciliation",
+            operation_id=str(operation.id),
+        )
+        raise BadRequestException(
+            "Payment requires manual reconciliation before retrying"
+        )
 
 
 async def create_payment_operation(
@@ -56,7 +65,12 @@ async def create_payment_operation(
         select(User).where(User.id == user_id).with_for_update()
     )
     user = user_result.one_or_none()
-    if user is None or user.is_blocked or user.is_anonymized or user.deletion_requested_at is not None:
+    if (
+        user is None
+        or user.is_blocked
+        or user.is_anonymized
+        or user.deletion_requested_at is not None
+    ):
         raise BadRequestException("Account is not available for payment operations")
     amount = _validate_amount(amount)
     if not idempotency_key.strip():
@@ -70,7 +84,10 @@ async def create_payment_operation(
     )
     previous_operation = existing.one_or_none()
     if previous_operation is not None:
-        if previous_operation.amount != amount or previous_operation.type.value != operation_type:
+        if (
+            previous_operation.amount != amount
+            or previous_operation.type.value != operation_type
+        ):
             logger.warning(
                 "payment_operation_idempotency_conflict",
                 user_id=str(user_id),
@@ -132,117 +149,6 @@ async def create_payment_operation(
     return operation
 
 
-async def _settle_withdrawal_reservation(
-    session: AsyncSession,
-    operation: PaymentOperation,
-) -> Transaction:
-    existing_result = await session.exec(
-        select(Transaction).where(Transaction.reference_id == operation.id)
-    )
-    existing_transaction = existing_result.one_or_none()
-    if existing_transaction is not None:
-        if (
-            existing_transaction.wallet_id != operation.user_id
-            or existing_transaction.amount != operation.amount
-            or existing_transaction.type != TransactionType.WITHDRAWAL
-        ):
-            raise BadRequestException("Payment operation already belongs to another transaction")
-        return existing_transaction
-
-    reservation_reference = _reservation_reference(operation.id)
-    reservation_result = await session.exec(
-        select(Transaction).where(Transaction.reference_id == reservation_reference)
-    )
-    reservation = reservation_result.one_or_none()
-    if reservation is None:
-        return await record_withdrawal(
-            session,
-            operation.user_id,
-            operation.amount,
-            reference_id=operation.id,
-            description=f"Payment operation {operation.id}",
-            commit=False,
-        )
-
-    if (
-        reservation.wallet_id != operation.user_id
-        or reservation.amount != operation.amount
-        or reservation.type != TransactionType.LOCK_FUNDS
-    ):
-        raise BadRequestException("Payment operation reservation is invalid")
-
-    from src.app.modules.finance.utils.finance_utils import _get_wallet_for_update
-
-    wallet = await _get_wallet_for_update(session, operation.user_id)
-    if wallet.locked_balance < operation.amount:
-        raise BadRequestException("Reserved withdrawal balance is unavailable")
-    wallet.locked_balance -= operation.amount
-    transaction = Transaction(
-        wallet_id=wallet.user_id,
-        amount=operation.amount,
-        type=TransactionType.WITHDRAWAL,
-        reference_id=operation.id,
-        description=f"Payment operation {operation.id}",
-    )
-    session.add(transaction)
-    return transaction
-
-
-async def complete_payment_operation(
-    session: AsyncSession,
-    operation_id: UUID,
-    provider_reference: str | None = None,
-) -> PaymentOperation:
-    """Complete a trusted operation and create its immutable ledger entry."""
-    result = await session.exec(
-        select(PaymentOperation)
-        .where(PaymentOperation.id == operation_id)
-        .with_for_update()
-    )
-    operation = result.one_or_none()
-    if operation is None:
-        raise BadRequestException("Payment operation not found")
-    if (
-        operation.provider != "manual"
-        or settings.STRIPE_CONNECT_ENABLED
-        or not settings.MANUAL_PAYMENT_TEST_MODE
-    ):
-        raise BadRequestException("Manual test payments are disabled")
-    if operation.status == PaymentOperationStatus.COMPLETED:
-        logger.info("payment_operation_already_completed", operation_id=str(operation_id))
-        return operation
-    if operation.status == PaymentOperationStatus.FAILED:
-        raise BadRequestException("Payment operation has already failed")
-
-    if operation.type.value == "DEPOSIT":
-        await record_deposit(
-            session,
-            operation.user_id,
-            operation.amount,
-            reference_id=operation.id,
-            description=f"Payment operation {operation.id}",
-            commit=False,
-        )
-    else:
-        await _settle_withdrawal_reservation(session, operation)
-
-    operation.status = PaymentOperationStatus.COMPLETED
-    operation.provider_reference = provider_reference
-    operation.completed_at = datetime.now(timezone.utc)
-    session.add(operation)
-    await session.commit()
-    await session.refresh(operation)
-    logger.info(
-        "payment_operation_completed",
-        operation_id=str(operation.id),
-        user_id=str(operation.user_id),
-        operation_type=operation.type.value,
-        amount=str(operation.amount),
-        provider_reference=provider_reference,
-    )
-    return operation
-
-
 async def create_checkout_for_payment_operation(
     session: AsyncSession,
     operation_id: UUID,
@@ -296,7 +202,9 @@ async def _transfer_reserved_withdrawal(
 
     transfers = await get_operation_transfers(operation.id)
     if len(transfers) > 1:
-        logger.error("stripe_multiple_operation_transfers", operation_id=str(operation.id))
+        logger.error(
+            "stripe_multiple_operation_transfers", operation_id=str(operation.id)
+        )
         raise BadRequestException("Payment requires manual reconciliation")
     if transfers:
         transfer = transfers[0]
@@ -307,7 +215,8 @@ async def _transfer_reserved_withdrawal(
             or transfer.get("amount") != int(operation.amount * 100)
             or transfer.get("currency") != "pln"
             or transfer.get("destination") != user.stripe_account_id
-            or (transfer.get("metadata") or {}).get("payment_operation_id") != str(operation.id)
+            or (transfer.get("metadata") or {}).get("payment_operation_id")
+            != str(operation.id)
             or transfer.get("reversed")
             or transfer.get("amount_reversed", 0) != 0
         ):
@@ -319,7 +228,9 @@ async def _transfer_reserved_withdrawal(
         _ensure_safe_stripe_retry(operation)
         account_status = await get_connected_account_status(user.stripe_account_id)
         if not account_status["payouts_enabled"]:
-            raise BadRequestException("Complete Stripe payout account verification first")
+            raise BadRequestException(
+                "Complete Stripe payout account verification first"
+            )
         transfer_id = await create_connected_transfer(
             operation.id,
             user.stripe_account_id,
@@ -352,9 +263,7 @@ async def process_stripe_withdrawal(
     if owner_id is not None:
         filters.append(PaymentOperation.user_id == owner_id)
     result = await session.exec(
-        select(PaymentOperation)
-        .where(*filters)
-        .with_for_update()
+        select(PaymentOperation).where(*filters).with_for_update()
     )
     operation = result.one_or_none()
     if operation is None:
@@ -372,101 +281,3 @@ async def process_stripe_withdrawal(
     ):
         raise BadRequestException("This withdrawal is not ready to process")
     return await _transfer_reserved_withdrawal(session, operation)
-
-
-async def handle_stripe_checkout_event(
-    session: AsyncSession,
-    event_type: str,
-    checkout: dict,
-) -> bool:
-    metadata = checkout.get("metadata") or {}
-    operation_id_value = metadata.get("payment_operation_id")
-    if not isinstance(operation_id_value, str):
-        logger.warning("stripe_checkout_event_missing_operation_id", event_type=event_type)
-        return False
-    try:
-        operation_id = UUID(operation_id_value)
-    except ValueError:
-        logger.warning("stripe_checkout_event_invalid_operation_id", event_type=event_type)
-        return False
-
-    result = await session.exec(
-        select(PaymentOperation)
-        .where(PaymentOperation.id == operation_id)
-        .with_for_update()
-    )
-    operation = result.one_or_none()
-    checkout_id = checkout.get("id")
-    if (
-        operation is None
-        or operation.provider != "stripe"
-        or operation.type != PaymentOperationType.DEPOSIT
-        or not isinstance(checkout_id, str)
-        or not checkout_id.startswith("cs_")
-        or (operation.provider_reference is not None and operation.provider_reference != checkout_id)
-    ):
-        logger.warning(
-            "stripe_checkout_event_does_not_match_operation",
-            event_type=event_type,
-            operation_id=operation_id_value,
-        )
-        return False
-
-    if operation.status == PaymentOperationStatus.COMPLETED:
-        return True
-
-    if event_type in {"checkout.session.expired", "checkout.session.async_payment_failed"}:
-        if operation.status == PaymentOperationStatus.FAILED:
-            return True
-        operation.status = PaymentOperationStatus.FAILED
-        operation.completed_at = datetime.now(timezone.utc)
-        operation.checkout_url = None
-        session.add(operation)
-        await session.commit()
-        return True
-
-    if event_type not in {
-        "checkout.session.completed",
-        "checkout.session.async_payment_succeeded",
-    }:
-        return False
-    if event_type == "checkout.session.completed" and checkout.get("payment_status") != "paid":
-        return True
-
-    expected_amount = int(operation.amount * 100)
-    if (
-        checkout.get("amount_total") != expected_amount
-        or checkout.get("currency") != "pln"
-        or checkout.get("payment_status") != "paid"
-    ):
-        logger.error(
-            "stripe_checkout_payment_mismatch",
-            operation_id=str(operation.id),
-            expected_amount=expected_amount,
-            received_amount=checkout.get("amount_total"),
-            currency=checkout.get("currency"),
-        )
-        return False
-
-    await record_deposit(
-        session,
-        operation.user_id,
-        operation.amount,
-        reference_id=operation.id,
-        description=f"Stripe payment operation {operation.id}",
-        commit=False,
-    )
-    operation.status = PaymentOperationStatus.COMPLETED
-    operation.provider_reference = checkout_id
-    operation.requires_admin_approval = False
-    operation.completed_at = datetime.now(timezone.utc)
-    operation.checkout_url = None
-    session.add(operation)
-    await session.commit()
-    logger.info(
-        "stripe_deposit_completed",
-        operation_id=str(operation.id),
-        user_id=str(operation.user_id),
-        amount=str(operation.amount),
-    )
-    return True

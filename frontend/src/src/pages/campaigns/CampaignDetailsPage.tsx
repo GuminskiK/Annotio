@@ -22,12 +22,13 @@ import {
   listTasks,
   type Task,
 } from "@/api/tasks";
-import { Button } from "@/components/ui/button";
-import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { downloadJson } from "@/lib/downloadJson";
 import { useAuth } from "@/context/AuthContext";
+import { CampaignAuditors } from "./CampaignAuditors";
+import { CampaignActions } from "./CampaignActions";
+import { CampaignDetailsEditForm } from "./CampaignDetailsEditForm";
+import { CampaignTaskList } from "./CampaignTaskList";
+import { CampaignSummary } from "./CampaignSummary";
 
 export default function CampaignDetailsPage() {
   const { campaignId } = useParams();
@@ -263,252 +264,25 @@ export default function CampaignDetailsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <Card>
-        <CardHeader className="flex-row items-start gap-4">
-          <div>
-            <CardTitle className="text-3xl">{campaign.title}</CardTitle>
-            <p className="mt-2 text-sm text-muted-foreground">{campaign.description}</p>
-          </div>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm sm:grid-cols-3 items-center">
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Status: {campaign.status}</span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm">
-            Auto-approve after: {campaign.auto_accept_delay_hours} hours
-          </span>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Locked budget: {campaign.locked_budget ?? "—"}</span>
-          {campaign.status === "paused" && campaign.paused_at && (
-            <p className="text-muted-foreground sm:col-span-3">
-              Paused at {new Date(campaign.paused_at).toLocaleString()}.
-            {campaign.pause_pending_assignments > 0 &&
-              ` ${campaign.pause_pending_assignments} existing assignments are still being settled.`}
-            </p>
-          )}
-          {campaign.status === "ending" && (
-          <p className="text-muted-foreground sm:col-span-3">
-            New reservations are permanently stopped. Waiting for{" "}
-            {campaign.ending_pending_assignments} open assignments to settle before the 30-day retention period begins.
-          </p>
-          )}
-        </CardContent>
-      </Card>
+      <CampaignSummary campaign={campaign} />
 
       <p className="break-all rounded-full bg-muted px-3 py-1 text-sm capitalize"><span className="text-muted-foreground">ID:</span> {campaign.id}</p>
 
       {isOwner && (
-        <Card className="mt-6">
-          <CardContent className="flex flex-wrap gap-2 p-4">
-            {campaign.status === "draft" && (
-              <Button onClick={() => void handlePublish()} disabled={publishPending || tasks.length === 0}>
-                {publishPending ? "Publishing..." : "Publish campaign"}
-              </Button>
-            )}
-            {campaign.status === "active" && (
-              <Button variant="outline" onClick={() => void handlePause()} disabled={pausePending}>
-                {pausePending ? "Pausing..." : "Pause campaign"}
-              </Button>
-            )}
-            {campaign.status === "paused" && (
-              <>
-                <Button onClick={() => void handleResume()} disabled={resumePending || tasks.every((task) => !task.active)}>
-                  {resumePending ? "Resuming..." : "Resume campaign"}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => void handleEndCampaign()}
-                  disabled={deletePending}
-                >
-                  {deletePending ? "Ending..." : "End campaign"}
-                </Button>
-              </>
-            )}
-            {campaign.status === "draft" && (
-              <Button
-                variant="destructive"
-                onClick={() => void handleDeleteCampaign()}
-                disabled={deletePending}
-              >
-                {deletePending ? "Deleting..." : "Delete campaign"}
-              </Button>
-            )}
-            {campaign.status === "draft" && tasks.length === 0 && (
-              <p className="basis-full text-xs text-muted-foreground">
-                Add at least one task before publishing.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <CampaignActions {...{
+          campaign, tasks, publishPending, pausePending, resumePending, deletePending,
+          handlePublish, handlePause, handleResume, handleEndCampaign, handleDeleteCampaign,
+        }} />
       )}
 
       {isOwner && isEditable && (
-        <Card>
-          <CardHeader><CardTitle className="text-lg">Campaign details</CardTitle></CardHeader>
-          <CardContent>
-            <form
-              className="space-y-3"
-              onSubmit={(event) => void handleCampaignUpdate(event)}
-            >
-              <label className="block space-y-1 text-sm">
-                <span>Title</span>
-                <Input
-                  required
-                  value={editForm.title}
-                  onChange={(event) =>
-                    setEditForm((current) => ({ ...current, title: event.target.value }))
-                  }
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Description</span>
-                <textarea
-                  required
-                  className="min-h-24 w-full rounded-md border bg-background px-3 py-2"
-                  value={editForm.description}
-                  onChange={(event) =>
-                    setEditForm((current) => ({ ...current, description: event.target.value }))
-                  }
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>Auto-approve delay (hours)</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={campaign.max_auto_accept_delay_hours}
-                  step={1}
-                  required
-                  value={editForm.auto_accept_delay_hours}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      auto_accept_delay_hours: event.target.value,
-                    }))
-                  }
-                />
-                <span className="text-xs text-muted-foreground">
-                  Auditors can approve or reject earlier. The maximum is{" "}
-                  {campaign.max_auto_accept_delay_hours} hours.
-                </span>
-              </label>
-              <Button type="submit" disabled={editPending}>
-                {editPending ? "Saving..." : "Save campaign"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <CampaignDetailsEditForm {...{ campaign, editForm, setEditForm, editPending, handleCampaignUpdate }} />
       )}
 
       {isOwner && (
-        <Card className="mt-6">
-          <CardHeader><CardTitle className="text-left text-lg">Campaign auditors</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground pb-2 text-left">
-              Add an existing account with the auditor role. Assigned auditors can review submissions for this campaign.
-            </p>
-            {campaign.status === "draft" && (
-              <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => void handleInviteAuditor(event)}>
-                <Input
-                  value={auditorUsername}
-                  onChange={(event) => setAuditorUsername(event.target.value)}
-                  placeholder="Auditor username"
-                  minLength={3}
-                  maxLength={40}
-                  required
-                />
-                <Button type="submit" disabled={invitePending}>
-                  {invitePending ? "Adding..." : "Add auditor"}
-                </Button>
-              </form>
-            )}
-            {auditors.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No auditors have been assigned to this campaign yet.</p>
-            ) : (
-              <ul className="space-y-2">
-                {auditors.map((auditor) => (
-                  <li key={auditor.auditor_id} className="flex items-center justify-between gap-3 rounded-md border p-3">
-                    <span>{auditor.username}</span>
-                    {campaign.status === "draft" && (
-                      <Button type="button" variant="outline" size="sm" onClick={() => void handleRemoveAuditor(auditor)}>
-                        Remove
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+        <CampaignAuditors {...{ campaign, auditors, auditorUsername, setAuditorUsername, invitePending, handleInviteAuditor, handleRemoveAuditor }} />
       )}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Campaign tasks</h2>
-          {isOwner && (
-            <div className="flex flex-wrap gap-2">
-              {isEditable && (
-                <Button onClick={() => navigate(`/tasks/new?campaign_id=${campaign.id}`)}>
-                  Add task
-                </Button>
-              )}
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={exportNewOnly}
-                  onChange={(event) => setExportNewOnly(event.target.checked)}
-                />
-                Only new
-              </label>
-              <Button variant="outline" onClick={() => void handleCampaignExport()}>
-                Download JSON
-              </Button>
-              <Button onClick={() => void handleCampaignZipExport()} disabled={zipExportPending}>
-                {zipExportPending ? "Preparing..." : "Prepare full ZIP"}
-              </Button>
-            </div>
-          )}
-        </div>
-        {tasks.length === 0 ? (
-          <Card><CardContent className="p-6 text-sm text-muted-foreground">This campaign has no tasks yet.</CardContent></Card>
-        ) : (
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[700px] text-left text-sm">
-                  <thead className="border-b text-muted-foreground">
-                    <tr>
-                      <th className="p-4">Task</th>
-                      <th className="p-4">Availability</th>
-                      <th className="p-4">Reward</th>
-                      <th className="p-4">Required submissions</th>
-                      <th className="p-4">Content</th>
-                      <th className="p-4">Response</th>
-                      <th className="p-4" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tasks.map((task) => (
-                      <tr key={task.id} className="border-b last:border-0">
-                        <TaskTitleCell task={task} />
-                        <td className="p-4">{task.active ? "Active" : "Ended"}</td>
-                        <td className="p-4">{task.reward}</td>
-                        <td className="p-4">{task.required_assignments}</td>
-                        <TaskTypeCells task={task} />
-                        <td className="p-4">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => navigate(`/tasks/${task.id}/details`)}
-                          >
-                            Details
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </section>
+      <CampaignTaskList {...{ campaign, tasks, isOwner, isEditable, exportNewOnly, setExportNewOnly, handleCampaignExport, handleCampaignZipExport, zipExportPending }} />
     </main>
   );
 }
