@@ -18,12 +18,12 @@ from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentRespon
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.services.export import fetch_task_result
-from src.app.modules.tasks.services.task_assignment_crud import (
+from backend.src.app.modules.tasks.services.export.export import fetch_task_result
+from backend.src.app.modules.tasks.services.task.task_assignment_crud import (
     can_review_assignment,
     fetch_task_assignment_by_id,
 )
-from src.app.modules.tasks.services.task_assignment_service import (
+from backend.src.app.modules.tasks.services.task.task_assignment_service import (
     fetch_task_assignment_view,
 )
 

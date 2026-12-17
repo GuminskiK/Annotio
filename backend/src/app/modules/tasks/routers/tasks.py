@@ -21,7 +21,7 @@ from src.app.modules.tasks.models.Tasks import (
     TaskRead,
     TaskUpdate,
 )
-from src.app.modules.tasks.services.task_crud import (
+from backend.src.app.modules.tasks.services.task.task_crud import (
     create_bulk_tasks,
     create_task,
     deactivate_task,

@@ -23,7 +23,7 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task
-from src.app.modules.tasks.services.task_assignment_service import change_status
+from backend.src.app.modules.tasks.services.task.task_assignment_service import change_status
 
 logger = get_logger(__name__)
 

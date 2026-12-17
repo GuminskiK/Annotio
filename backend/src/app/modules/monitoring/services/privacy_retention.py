@@ -15,7 +15,7 @@ from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.StorageCleanup import StorageCleanup
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
-from src.app.modules.tasks.services.upload_cleanup import delete_upload_sessions
+from backend.src.app.modules.tasks.services.upload.upload_cleanup import delete_upload_sessions
 from src.app.modules.tasks.models.ExportJob import ExportJob
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (

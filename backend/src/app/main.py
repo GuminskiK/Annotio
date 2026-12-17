@@ -53,8 +53,8 @@ async def lifespan(app: FastAPI):
     from src.app.modules.auth.utils.users_utils import get_blind_index
     from src.app.modules.finance.services.reconciliation_worker import reconciliation_worker
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
-    from src.app.modules.tasks.services.export_jobs import export_worker
-    from src.app.modules.tasks.services.file_upload_worker import file_upload_worker
+    from backend.src.app.modules.tasks.services.export.export_jobs import export_worker
+    from backend.src.app.modules.tasks.services.upload.file_upload_worker import file_upload_worker
 
     async with db_deps.AsyncSessionLocal() as session:
         query = select(User).options(selectinload(User.api_keys)) # type: ignore[arg-type]

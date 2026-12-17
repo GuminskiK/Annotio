@@ -25,7 +25,7 @@ from src.app.modules.tasks.models.Tasks import (
     TaskAnswerType,
     TaskContentType,
 )
-from src.app.modules.tasks.services.export_jobs import (
+from backend.src.app.modules.tasks.services.export.export_jobs import (
     _archive_ttl,
     cleanup_expired_export_archives,
     process_next_export_job,

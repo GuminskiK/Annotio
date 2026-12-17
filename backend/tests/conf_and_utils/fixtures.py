@@ -20,7 +20,7 @@ from src.app.modules.finance.models.Transaction import Transaction, TransactionT
 from src.app.modules.finance.models.Wallet import Wallet
 from src.app.modules.finance.services import reconciliation_worker as reconciliation_worker_module
 from src.app.modules.monitoring.services import privacy_worker as privacy_worker_module
-from src.app.modules.tasks.services import export_jobs as export_jobs_module
+from backend.src.app.modules.tasks.services.export import export_jobs as export_jobs_module
 from tests.conf_and_utils.FakeServices import (
     FakeAsyncRedis,
     FakeMailpit,

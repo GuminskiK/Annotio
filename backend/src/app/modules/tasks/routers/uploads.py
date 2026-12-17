@@ -15,7 +15,7 @@ from src.app.modules.tasks.models.FileUpload import (
     UploadPartUrlRequest,
     UploadPartUrlsRead,
 )
-from src.app.modules.tasks.services.file_upload_service import (
+from backend.src.app.modules.tasks.services.upload.file_upload_service import (
     abort_file_upload,
     complete_file_upload,
     create_part_urls,

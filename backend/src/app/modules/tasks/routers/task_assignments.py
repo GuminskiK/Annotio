@@ -22,13 +22,13 @@ from src.app.modules.tasks.models.TaskViews import (
     TaskAssignmentView,
     TaskReserveRequest,
 )
-from src.app.modules.tasks.services.task_assignment_change_status import (
+from backend.src.app.modules.tasks.services.task.task_assignment_change_status import (
     accept_task_assignment,
     auditor_won_dispute,
     dispute_rejection,
     reject_task_assignment,
 )
-from src.app.modules.tasks.services.task_assignment_crud import (
+from backend.src.app.modules.tasks.services.task.task_assignment_crud import (
     can_review_assignment,
     fetch_auditor_review_queue,
     fetch_my_assignment_history,
@@ -36,7 +36,7 @@ from src.app.modules.tasks.services.task_assignment_crud import (
     fetch_task_assignment_by_id,
     fetch_user_task_assignments,
 )
-from src.app.modules.tasks.services.task_assignment_service import (
+from backend.src.app.modules.tasks.services.task.task_assignment_service import (
     fetch_task_assignment_view,
     reserve_task,
     save_task_assignment_draft,

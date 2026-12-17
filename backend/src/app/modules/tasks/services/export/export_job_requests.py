@@ -14,12 +14,12 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
-from src.app.modules.tasks.services.export import (
+from backend.src.app.modules.tasks.services.export.export import (
     fetch_campaign_export_bundle,
     fetch_task_export_bundle,
 )
 
-from src.app.modules.tasks.services.export_job_status import (
+from backend.src.app.modules.tasks.services.export.export_job_status import (
     EXPORT_STATUS_QUEUED,
     EXPORT_STATUS_PROCESSING,
     EXPORT_STATUS_READY,

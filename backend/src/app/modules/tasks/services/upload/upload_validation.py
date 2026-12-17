@@ -18,8 +18,8 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType, TaskContentType
-from src.app.modules.tasks.services.task_definition import _task_resource_type_matches
-from src.app.modules.tasks.services.upload_status import UPLOAD_PENDING
+from backend.src.app.modules.tasks.services.task.task_definition import _task_resource_type_matches
+from backend.src.app.modules.tasks.services.upload.upload_status import UPLOAD_PENDING
 
 
 async def _get_task_for_upload(
