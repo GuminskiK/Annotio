@@ -115,35 +115,17 @@ def test_post_short_password(client):
 
     assert response.status_code == 422
 
-def test_post_no_uppercase_password(client):
+@pytest.mark.parametrize("password", [
+    "lowercase123!",
+    "UPPERCASE123!",
+    "NoDigitsHere!",
+    "NoSpecial1234",
+])
+def test_post_password_missing_required_character_class(client, password):
     response = client.post(
-        "/users", 
-        json={ "username": TEST_USER_USERNAME, "email": TEST_USER_EMAIL, "plain_password": "short1!" }
+        "/users",
+        json={"username": TEST_USER_USERNAME, "email": TEST_USER_EMAIL, "plain_password": password},
     )
-
-    assert response.status_code == 422
-
-def test_post_no_lowercase_password(client):
-    response = client.post(
-        "/users", 
-        json={ "username": TEST_USER_USERNAME, "email": TEST_USER_EMAIL, "plain_password": "SHORT1!" }
-    )
-    assert response.status_code == 422
-
-def test_post_no_digit_password(client):
-    response = client.post(
-        "/users", 
-        json={ "username": TEST_USER_USERNAME, "email": TEST_USER_EMAIL, "plain_password": "short1!" }
-    )
-
-    assert response.status_code == 422
-
-def test_post_no_special_char_password(client):
-    response = client.post(
-        "/users", 
-        json={ "username": TEST_USER_USERNAME, "email": TEST_USER_EMAIL, "plain_password": "short1!" }
-    )
-
     assert response.status_code == 422
 
 

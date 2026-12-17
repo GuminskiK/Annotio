@@ -118,6 +118,15 @@ async def _files_for_assignments(
     return list(result.all())
 
 
+def _group_files_by_assignment(
+    files: list[AssignmentResponseFile],
+) -> dict[UUID, list[AssignmentResponseFile]]:
+    grouped: dict[UUID, list[AssignmentResponseFile]] = {}
+    for file in files:
+        grouped.setdefault(file.assignment_id, []).append(file)
+    return grouped
+
+
 async def fetch_task_export_bundle(
     session: AsyncSession,
     task_id: UUID,
@@ -154,12 +163,7 @@ async def fetch_task_export_bundle(
     assignments = list(assignment_result.all())
     assignment_ids = [assignment.id for assignment in assignments]
     files = await _files_for_assignments(session, assignment_ids)
-    payload = {
-        "task_id": str(task.id),
-        "instruction": _instruction_for_task(task),
-        "results": [_serialize_result(task, assignment) for assignment in assignments],
-        "files": [_result_file_data(file) for file in files],
-    }
+    payload = _task_export_data(task, assignments, files)
     return payload, assignment_ids, files
 
 
@@ -216,9 +220,7 @@ async def fetch_campaign_export_bundle(
         for assignment in assignments
     ]
     files = await _files_for_assignments(session, selected_ids)
-    files_by_assignment: dict[UUID, list[AssignmentResponseFile]] = {}
-    for file in files:
-        files_by_assignment.setdefault(file.assignment_id, []).append(file)
+    files_by_assignment = _group_files_by_assignment(files)
 
     payload = {
         "campaign_id": str(campaign_id),
@@ -280,9 +282,7 @@ async def build_export_manifest(
         )
         for file in files
     }
-    files_by_assignment: dict[UUID, list[AssignmentResponseFile]] = {}
-    for file in files:
-        files_by_assignment.setdefault(file.assignment_id, []).append(file)
+    files_by_assignment = _group_files_by_assignment(files)
 
     task_exports = [
         _task_export_data(

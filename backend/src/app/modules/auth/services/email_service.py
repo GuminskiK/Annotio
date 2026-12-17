@@ -42,6 +42,21 @@ conf = ConnectionConfig(
 
 fm = FastMail(conf)
 
+
+async def _send_email(email_to: EmailStr, subject: str, body: str, event: str) -> None:
+    message = MessageSchema(
+        subject=subject,
+        recipients=[recipient(email_to)],
+        body=body,
+        subtype=MessageType.html,
+    )
+    try:
+        await fm.send_message(message)
+        logger.info(f"{event}_email_sent_successfully", email=email_to)
+    except Exception as e:
+        logger.error(f"failed_to_send_{event}_email", error=str(e), email=email_to)
+
+
 async def send_activation_email(email_to: EmailStr, token: str):
     activation_link = f"{settings.FRONTEND_URL}/activate?token={token}"
     
@@ -53,20 +68,7 @@ async def send_activation_email(email_to: EmailStr, token: str):
     <p>The link will expire in 24 hours.</p>
     """
 
-    message = MessageSchema(
-        subject="Activate your Annotio account",
-        recipients=[recipient(email_to)],
-        body=html_body,
-        subtype=MessageType.html
-    )
-    
-    try:
-        await fm.send_message(message)
-        logger.info("activation_email_sent_successfully", email=email_to)
-    except Exception as e:
-        logger.error("failed_to_send_activation_email", error=str(e), email=email_to)
-        # Błąd logujemy, ale nie rzucamy HTTPException bo działa w BackgroundTasks
-        # raise FailedToSentActivationEmailException()
+    await _send_email(email_to, "Activate your Annotio account", html_body, "activation")
 
 async def send_password_reset_email(email_to: EmailStr, token: str):
     reset_link = f"{settings.FRONTEND_URL}/reset-password?token={token}"
@@ -80,17 +82,4 @@ async def send_password_reset_email(email_to: EmailStr, token: str):
     <p>If this wasn't you, please ignore this message. The link will expire in one hour.</p>
     """
 
-    message = MessageSchema(
-        subject="Reset your Annotio password",
-        recipients=[recipient(email_to)],
-        body=html_body,
-        subtype=MessageType.html
-    )
-
-    try:
-        await fm.send_message(message)
-        logger.info("password_reset_email_sent_successfully", email=email_to)
-    except Exception as e:
-        logger.error("failed_to_send_password_reset_email", error=str(e), email=email_to)
-        # Błąd logujemy, ale nie rzucamy HTTPException bo działa w BackgroundTasks
-        # raise FailedToSentPasswordResetEmailException()
+    await _send_email(email_to, "Reset your Annotio password", html_body, "password_reset")

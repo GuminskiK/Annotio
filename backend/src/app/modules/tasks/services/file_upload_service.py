@@ -10,6 +10,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import BadRequestException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
@@ -43,10 +44,6 @@ def _clean_filename(filename: str) -> str:
     if not cleaned or cleaned in {".", ".."}:
         raise BadRequestException("Uploaded files must have a valid filename")
     return cleaned[:255]
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _make_result(
@@ -139,7 +136,7 @@ async def _get_task_for_upload(
     assignment = assignment_result.one_or_none()
     expires_at = assignment.expires_at if assignment is not None else None
     if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = as_utc(expires_at)
     if (
         assignment is None
         or assignment.status != TaskAssignmentStatus.RESERVED
@@ -264,7 +261,7 @@ async def _validate_new_target(
     assignment = assignment_result.one_or_none()
     expires_at = assignment.expires_at if assignment is not None else None
     if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = as_utc(expires_at)
     now = datetime.now(timezone.utc)
     if (
         assignment is None
@@ -357,7 +354,7 @@ async def initiate_file_upload(
             raise HTTPException(status_code=409, detail="Upload identifier conflict")
         if (
             existing.status == UPLOAD_ABORTED
-            or _as_utc(existing.expires_at) <= datetime.now(timezone.utc)
+            or as_utc(existing.expires_at) <= datetime.now(timezone.utc)
         ):
             raise HTTPException(status_code=410, detail="Upload session expired")
         return existing
@@ -440,7 +437,7 @@ async def get_owned_upload_session(
     if upload is None:
         raise HTTPException(status_code=404, detail="Upload session not found")
     if upload.status == UPLOAD_PENDING:
-        if _as_utc(upload.expires_at) <= datetime.now(timezone.utc):
+        if as_utc(upload.expires_at) <= datetime.now(timezone.utc):
             try:
                 await object_storage.abort_multipart_upload(
                     upload.storage_path,
@@ -483,7 +480,7 @@ async def create_part_urls(
     upload: FileUploadSession,
     part_numbers: list[int],
 ) -> list[dict[str, object]]:
-    expires_at = _as_utc(upload.expires_at)
+    expires_at = as_utc(upload.expires_at)
     remaining_seconds = int(
         (expires_at - datetime.now(timezone.utc)).total_seconds()
     )

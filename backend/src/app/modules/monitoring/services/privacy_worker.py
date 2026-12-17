@@ -32,7 +32,7 @@ from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.Privacy import PrivacyJobRun
 from src.app.modules.monitoring.models.StorageCleanup import StorageCleanup
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
-from src.app.modules.tasks.models.FileUpload import FileUploadSession
+from src.app.modules.tasks.services.upload_cleanup import delete_upload_sessions
 from src.app.modules.tasks.models.ExportJob import ExportJob
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
@@ -262,24 +262,7 @@ async def purge_due_campaign_tasks(session: AsyncSession, now: datetime) -> int:
             for access_log in access_logs_result.all():
                 await session.delete(access_log)
 
-        uploads_filters = []
-        if task_ids:
-            uploads_filters.append(col(FileUploadSession.task_id).in_(task_ids))
-        if assignment_ids:
-            uploads_filters.append(
-                col(FileUploadSession.assignment_id).in_(assignment_ids)
-            )
-        if uploads_filters:
-            uploads_result = await session.exec(
-                select(FileUploadSession).where(or_(*uploads_filters))
-            )
-            for upload in uploads_result.all():
-                if upload.status == "pending":
-                    await object_storage.abort_multipart_upload(
-                        upload.storage_path,
-                        upload.multipart_upload_id,
-                    )
-                await session.delete(upload)
+        await delete_upload_sessions(session, task_ids, assignment_ids)
 
         for response_file in response_files:
             if await session.get(StorageCleanup, response_file.storage_path) is None:

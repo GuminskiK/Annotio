@@ -1,14 +1,13 @@
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { PasswordInput } from "@/components/custom/PasswordInput"
+import { UserSettingsForm } from "@/components/custom/UserSettingsForm"
 import { addMyRole, deleteMyAccount, updateUser, type BusinessRole } from "@/api/auth/users"
 import { getWallet, type Wallet } from "@/api/finance"
 import { enable2FA, disable2FA, setup2FA } from "@/api/auth/totp" // Zakładamy osobny moduł API
 import { toast } from "sonner"
-import { cn } from "@/lib/utils"
 import {
   Dialog,
   DialogContent,
@@ -20,16 +19,9 @@ import {
 import { QRCodeSVG } from "qrcode.react" // Opcjonalnie do generowania QR po stronie klienta z otpauth URI
 import { useAuth } from "@/context/AuthContext"
 import { Check, Copy } from "lucide-react"
-import { PasswordRequirements, passwordRequirements } from "@/components/custom/PasswordRequirements"
 export default function ProfileSettings() {
-  const formRef = useRef<HTMLFormElement>(null)
   const { user, updateUser: updateAuthUser } = useAuth();
   const is_totp_enabled = user?.is_totp_enabled || false;
-
-  // Stany formularza profilu
-  const [errors, setErrors] = useState({ username: "", password: "", confirmPassword: "" })
-  const [password, setPassword] = useState("")
-  const strengthScore = passwordRequirements.filter((requirement) => requirement.test(password)).length
 
   // Stany procesu 2FA
   const [isTotpEnabledState, setIsTotpEnabledState] = useState(is_totp_enabled)
@@ -148,73 +140,6 @@ export default function ProfileSettings() {
     }
   }
 
-  // --- UPDATE PROFILU ---
-
-  const handleProfileUpdate = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setErrors({ username: "", password: "", confirmPassword: "" })
-
-    const formData = new FormData(event.currentTarget)
-    const username = formData.get("username") as string
-    const password = formData.get("password") as string
-    const confirmPassword = formData.get("confirm-password") as string
-
-    if (!username && !password) {
-      toast.info("No changes were made.")
-      return
-    }
-
-    let hasError = false
-    const newErrors = { username: "", password: "", confirmPassword: "" }
-
-    if (username) {
-      if (!/^[a-zA-Z0-9]+$/.test(username)) {
-        newErrors.username = "Username can contain only letters and numbers."
-        hasError = true
-      }
-      if (username.length < 3 || username.length > 40) {
-        newErrors.username = "Username must be between 3 and 40 characters."
-        hasError = true
-      }
-    }
-
-    if (password) {
-      if (strengthScore < 5) {
-        newErrors.password = "The password does not meet all security requirements."
-        hasError = true
-      }
-      if (password !== confirmPassword) {
-        newErrors.confirmPassword = "Passwords do not match."
-        hasError = true
-      }
-    }
-
-    if (hasError) {
-      setErrors(newErrors)
-      if (newErrors.confirmPassword) toast.error(newErrors.confirmPassword)
-      return
-    }
-
-    const payload: { username?: string; plain_password?: string } = {}
-    if (username) payload.username = username
-    if (password) payload.plain_password = password
-
-    toast.promise(updateUser(payload), {
-      loading: "Aktualizowanie profilu...",
-      success: () => {
-        formRef.current?.reset()
-        setPassword("")
-        return "Profile updated successfully."
-      },
-      error: () => "Could not update the profile.",
-    })
-  }
-
-  const handleReset = () => {
-    setErrors({ username: "", password: "", confirmPassword: "" })
-    setPassword("")
-  }
-
   const handleAddBusinessRole = async (role: Exclude<BusinessRole, "worker">) => {
     if (!user || user.roles?.includes(role)) return
     setRoleUpdating(role)
@@ -264,53 +189,7 @@ export default function ProfileSettings() {
           })}
         </div>
       </Card>
-      <form ref={formRef} onSubmit={handleProfileUpdate} onReset={handleReset}>
-        <FieldGroup className="space-y-2">
-          <Field>
-            <FieldLabel htmlFor="username">Name</FieldLabel>
-            <Input
-              id="username"
-              name="username"
-              placeholder="Jordan Lee"
-              className={cn("w-full", errors.username && "border-destructive focus-visible:ring-destructive")}
-            />
-            {errors.username && <p className="text-sm text-destructive mt-1">{errors.username}</p>}
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="password">New Password</FieldLabel>
-            <PasswordInput
-              id="password"
-              name="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={cn(errors.password && "border-destructive focus-visible:ring-destructive")}
-            />
-
-            <PasswordRequirements password={password} inputId="password" />
-
-            {errors.password && <p className="text-sm text-destructive mt-1">{errors.password}</p>}
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="confirm-password">Confirm Password</FieldLabel>
-            <PasswordInput
-              id="confirm-password"
-              name="confirm-password"
-              className={cn(errors.confirmPassword && "border-destructive focus-visible:ring-destructive")}
-              disabled={!password}
-            />
-            {errors.confirmPassword && <p className="text-sm text-destructive mt-1">{errors.confirmPassword}</p>}
-          </Field>
-
-          <Field orientation="horizontal" className="flex gap-4">
-            <Button type="reset" variant="outline">
-              Reset
-            </Button>
-            <Button type="submit">Submit</Button>
-          </Field>
-        </FieldGroup>
-      </form>
+      <UserSettingsForm onUpdate={updateUser} />
 
       {/* Two-factor authentication */}
       <div className="flex flex-row gap-4 justify-start items-center">

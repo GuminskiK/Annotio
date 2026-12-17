@@ -10,6 +10,7 @@ from zipfile import ZipFile
 import pytest
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.storage import ObjectStorage, object_storage
 from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
@@ -29,6 +30,13 @@ from src.app.modules.tasks.services.export_jobs import (
     cleanup_expired_export_archives,
     process_next_export_job,
 )
+
+
+def test_utc_normalization_preserves_aware_offsets():
+    naive = datetime(2026, 1, 1, 12)
+    aware = datetime(2026, 1, 1, 12, tzinfo=timezone(timedelta(hours=2)))
+    assert as_utc(naive) == naive.replace(tzinfo=timezone.utc)
+    assert as_utc(aware) is aware
 
 
 @pytest.mark.asyncio

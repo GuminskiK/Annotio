@@ -1,11 +1,4 @@
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { ApiKeysTable } from "@/components/custom/ApiKeysTable"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTrigger, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldGroup } from "@/components/ui/field"
@@ -21,6 +14,7 @@ export default function ProfileAPIKeys(){
   const canCreate = !user?.is_superuser && (user?.roles?.includes("requester") ?? false);
   const [apiKeys, setApiKeys] = useState<APIKey[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   
   // Stany dla modalu tworzenia
   const [isDialogOpen, setIsDialogOpen] = useState(false); 
@@ -39,6 +33,7 @@ export default function ProfileAPIKeys(){
       setApiKeys(response);
     } catch (error) {
       console.error(error);
+      setLoadError("Could not load API keys.");
     } finally {
       setIsLoading(false);
     }
@@ -95,52 +90,7 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
     <div className="flex flex-col h-full w-full text-left">
         <div className="text-2xl font-bold mb-4">Your API Keys</div>
 
-        <div className="overflow-x-auto w-full">
-          <Table className="w-full">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[150px]">Name</TableHead>
-                <TableHead>Key Hint</TableHead>
-                <TableHead>Created At</TableHead>
-                <TableHead>Last Used</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-4">
-                    Loading API keys...
-                  </TableCell>
-                </TableRow>
-              ) : apiKeys.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-4">
-                    No active API keys.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                apiKeys.map((apiKey) => (
-                  <TableRow key={apiKey.id}>
-                    <TableCell className="font-medium">{apiKey.name}</TableCell>
-                    <TableCell className="font-mono text-xs">{apiKey.key_hint}</TableCell>
-                    <TableCell>{new Date(apiKey.created_at).toLocaleString("en-US")}</TableCell>
-                    <TableCell>{apiKey.last_used_at ? new Date(apiKey.last_used_at).toLocaleString("en-US") : "Never"}</TableCell>
-                    <TableCell className="text-right">
-                      <Button 
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleLogout(apiKey.id)}
-                      >
-                        Delete
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        <ApiKeysTable apiKeys={apiKeys} isLoading={isLoading} error={loadError} onDelete={handleLogout} />
         
         {/* Modal TWORZENIA klucza */}
         {!canCreate && <p className="text-sm text-muted-foreground mb-2">Only requester accounts can create API keys.</p>}

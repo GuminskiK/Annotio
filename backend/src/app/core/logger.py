@@ -18,18 +18,15 @@ def setup_logging(json_logs: bool = False, log_level: str = "INFO"):
         timestamper,
     ]
 
+    processors = shared_processors + [
+        structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+    ]
     if json_logs:
-        processors = shared_processors + [
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
-        ]
         formatter = structlog.stdlib.ProcessorFormatter(
             processor=structlog.processors.JSONRenderer(),
             foreign_pre_chain=shared_processors,
         )
     else:
-        processors = shared_processors + [
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
-        ]
         formatter = structlog.stdlib.ProcessorFormatter(
             processor=structlog.dev.ConsoleRenderer(colors=True),
             foreign_pre_chain=shared_processors,

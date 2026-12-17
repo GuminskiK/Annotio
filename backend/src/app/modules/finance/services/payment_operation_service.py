@@ -6,6 +6,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import BadRequestException
 from src.app.core.logger import get_logger
 from src.app.modules.auth.models.Users import User
@@ -32,9 +33,7 @@ logger = get_logger(__name__)
 
 
 def _ensure_safe_stripe_retry(operation: PaymentOperation) -> None:
-    created_at = operation.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
+    created_at = as_utc(operation.created_at)
     if datetime.now(timezone.utc) - created_at >= timedelta(hours=23):
         logger.error("stripe_operation_requires_manual_reconciliation", operation_id=str(operation.id))
         raise BadRequestException("Payment requires manual reconciliation before retrying")

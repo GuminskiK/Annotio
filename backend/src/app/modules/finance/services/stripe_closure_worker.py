@@ -1,10 +1,11 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.encryption import decode_key, decrypt_text
 from src.app.core.logger import get_logger
 from src.app.modules.auth.models.Users import User
@@ -31,17 +32,13 @@ async def notify_admins(session: AsyncSession, message: str) -> bool:
     return True
 
 
-def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 async def _waiting(session: AsyncSession, item: PendingStripeAccountClosure, now: datetime, reason: str) -> None:
     item.failure_count = 0
     item.error_alerted = False
     item.last_error = reason
     if item.waiting_since is None:
         item.waiting_since = now
-    if not item.waiting_alerted and now - _utc(item.waiting_since) >= timedelta(
+    if not item.waiting_alerted and now - as_utc(item.waiting_since) >= timedelta(
         days=settings.STRIPE_CLOSURE_WAIT_ALERT_DAYS
     ):
         item.waiting_alerted = await notify_admins(
@@ -59,7 +56,7 @@ async def process_stripe_closure(session: AsyncSession, item_id: UUID, now: date
     if item is None:
         await session.rollback()
         return False
-    if item.next_attempt_at is not None and _utc(item.next_attempt_at) > now:
+    if item.next_attempt_at is not None and as_utc(item.next_attempt_at) > now:
         await session.rollback()
         return False
 

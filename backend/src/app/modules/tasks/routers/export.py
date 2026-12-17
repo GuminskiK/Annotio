@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse
 from sqlmodel import SQLModel
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import ConflictException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
@@ -26,10 +27,6 @@ from src.app.modules.tasks.services.export_jobs import (
 )
 
 router = APIRouter(prefix="/export", tags=["exports"])
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 class ExportJobCreateRequest(SQLModel):
@@ -147,12 +144,12 @@ async def download_export_job(
         job.status != "READY"
         or job.storage_path is None
         or job.expires_at is None
-        or _as_utc(job.expires_at) <= datetime.now(timezone.utc)
+        or as_utc(job.expires_at) <= datetime.now(timezone.utc)
     ):
         raise ConflictException("This export is not ready or has expired")
 
     remaining = int(
-        (_as_utc(job.expires_at) - datetime.now(timezone.utc)).total_seconds()
+        (as_utc(job.expires_at) - datetime.now(timezone.utc)).total_seconds()
     )
     if remaining <= 0:
         raise ConflictException("This export is not ready or has expired")

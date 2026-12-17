@@ -22,6 +22,7 @@ from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType, TaskContent
 from src.app.modules.tasks.services.file_upload_worker import (
     cleanup_expired_uploads_once,
 )
+from src.app.modules.tasks.services.upload_cleanup import delete_upload_sessions
 
 
 async def create_campaign(db_session, requester_user: User) -> Campaign:
@@ -69,6 +70,55 @@ async def upload_file_via_multipart(
     completed = client.post(f"/uploads/{upload['id']}/complete")
     assert completed.status_code == 200
     return completed.json()
+
+
+@pytest.mark.asyncio
+async def test_upload_cleanup_targets_tasks_and_assignments(
+    db_session, requester_user, user, localstack
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id, owner_id=requester_user.id,
+        data_json={"instruction": "Test"}, reward=Decimal("1.00"),
+    )
+    other_task = Task(
+        campaign_id=campaign.id, owner_id=requester_user.id,
+        data_json={"instruction": "Other"}, reward=Decimal("1.00"),
+    )
+    db_session.add_all([task, other_task])
+    await db_session.flush()
+    assignment = TaskAssignment(task_id=task.id, worker_id=user.id)
+    db_session.add(assignment)
+    await db_session.flush()
+
+    uploads = []
+    for purpose, task_id, assignment_id in [
+        ("task_resource", task.id, None),
+        ("assignment_response", None, assignment.id),
+        ("task_resource", other_task.id, None),
+    ]:
+        path = f"uploads/{uuid4()}"
+        multipart_id = await localstack.create_multipart_upload(path, "text/plain")
+        upload = FileUploadSession(
+            user_id=requester_user.id, client_upload_id=uuid4(), purpose=purpose,
+            task_id=task_id, assignment_id=assignment_id, storage_path=path,
+            multipart_upload_id=multipart_id, original_name="test.txt",
+            content_type="text/plain", size_bytes=1, part_size_bytes=5 * 1024 * 1024,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        uploads.append(upload)
+    db_session.add_all(uploads)
+    await db_session.flush()
+
+    await delete_upload_sessions(db_session, [], [])
+    await delete_upload_sessions(db_session, [task.id], [assignment.id])
+    await db_session.flush()
+
+    remaining = (await db_session.exec(select(FileUploadSession))).all()
+    assert [upload.id for upload in remaining] == [uploads[2].id]
+    assert uploads[0].multipart_upload_id not in localstack.multipart_uploads
+    assert uploads[1].multipart_upload_id not in localstack.multipart_uploads
+    assert uploads[2].multipart_upload_id in localstack.multipart_uploads
 
 
 @pytest.mark.asyncio
@@ -361,6 +411,13 @@ async def test_multipart_upload_resumes_parts_and_restricts_session_access(
 
     forbidden = authenticated_client.get(f"/uploads/{upload_id}")
     assert forbidden.status_code == 404
+
+    part_urls = requester_client.post(
+        f"/uploads/{upload_id}/part-urls", json={"part_numbers": [1]}
+    )
+    assert part_urls.status_code == 200
+    assert part_urls.json()["parts"][0]["part_number"] == 1
+    assert part_urls.json()["parts"][0]["url"].startswith("https://storage.local/")
 
     session_result = await db_session.exec(
         select(FileUploadSession).where(

@@ -15,6 +15,27 @@ from src.app.core.logger import get_logger
 logger = get_logger(__name__)
 
 
+async def _existing_transaction(
+    session: AsyncSession,
+    reference_id: UUID | None,
+    wallet_id: UUID,
+    amount: Decimal,
+    transaction_type: TransactionType,
+) -> Transaction | None:
+    if reference_id is None:
+        return None
+    result = await session.exec(
+        select(Transaction).where(Transaction.reference_id == reference_id)
+    )
+    previous = result.one_or_none()
+    if previous is not None:
+        if previous.wallet_id != wallet_id:
+            raise BadRequestException("Reference already belongs to another wallet")
+        if previous.amount != amount or previous.type != transaction_type:
+            raise BadRequestException("Reference already belongs to another transaction")
+    return previous
+
+
 async def record_deposit(
     session: AsyncSession,
     user_id: UUID,
@@ -27,17 +48,11 @@ async def record_deposit(
     amount = _validate_amount(amount)
     wallet = await _get_wallet_for_update(session, user_id)
 
-    if reference_id is not None:
-        existing = await session.exec(
-            select(Transaction).where(Transaction.reference_id == reference_id)
-        )
-        previous_transaction = existing.one_or_none()
-        if previous_transaction is not None:
-            if previous_transaction.wallet_id != wallet.user_id:
-                raise BadRequestException("Reference already belongs to another wallet")
-            if previous_transaction.amount != amount or previous_transaction.type != TransactionType.DEPOSIT:
-                raise BadRequestException("Reference already belongs to another transaction")
-            return previous_transaction
+    previous = await _existing_transaction(
+        session, reference_id, wallet.user_id, amount, TransactionType.DEPOSIT
+    )
+    if previous is not None:
+        return previous
 
     wallet.available_balance += amount
 
@@ -73,17 +88,11 @@ async def record_withdrawal(
     amount = _validate_amount(amount)
     wallet = await _get_wallet_for_update(session, user_id)
 
-    if reference_id is not None:
-        existing = await session.exec(
-            select(Transaction).where(Transaction.reference_id == reference_id)
-        )
-        previous_transaction = existing.one_or_none()
-        if previous_transaction is not None:
-            if previous_transaction.wallet_id != wallet.user_id:
-                raise BadRequestException("Reference already belongs to another wallet")
-            if previous_transaction.amount != amount or previous_transaction.type != TransactionType.WITHDRAWAL:
-                raise BadRequestException("Reference already belongs to another transaction")
-            return previous_transaction
+    previous = await _existing_transaction(
+        session, reference_id, wallet.user_id, amount, TransactionType.WITHDRAWAL
+    )
+    if previous is not None:
+        return previous
 
     if wallet.available_balance < amount:
         raise BadRequestException("Insufficient available balance")

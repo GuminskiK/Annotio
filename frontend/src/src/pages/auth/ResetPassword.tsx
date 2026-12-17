@@ -5,7 +5,8 @@ import { changePasswordApi } from "@/api/auth/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PasswordInput } from "@/components/custom/PasswordInput";
-import { PasswordRequirements, passwordRequirements } from "@/components/custom/PasswordRequirements";
+import { PasswordRequirements } from "@/components/custom/PasswordRequirements";
+import { passwordRequirements } from "@/lib/userValidation";
 import { Label } from "@/components/ui/label";
 
 export default function ResetPassword() {

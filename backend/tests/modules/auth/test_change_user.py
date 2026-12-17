@@ -129,3 +129,15 @@ async def test_password_change(authenticated_client, user, db_session):
     updated_user = result.one()
 
     assert verify_password(NEW_PASSWORD, updated_user.hashed_password)
+
+
+@pytest.mark.asyncio
+async def test_admin_can_change_user_password(client, user, override_admin, db_session):
+    response = client.patch(
+        f"/users/{user.id}",
+        json={"username": "new_name-123", "plain_password": NEW_PASSWORD},
+    )
+    assert response.status_code == 200
+    await db_session.refresh(user)
+    assert user.username == "new_name-123"
+    assert verify_password(NEW_PASSWORD, user.hashed_password)

@@ -4,8 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import RedirectResponse
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
@@ -16,6 +18,7 @@ from src.app.deps.users import (
     WorkerUser,
 )
 from src.app.modules.auth.models.Users import Role
+from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.monitoring.models.AccessLog import AccessLog, Action
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.TaskAssignments import (
@@ -23,6 +26,7 @@ from src.app.modules.tasks.models.TaskAssignments import (
     AssignmentStats,
     AuditorReviewQueueItem,
     TaskAssignmentRead,
+    TaskAssignment,
     TaskAssignmentSafeRead,
     TaskAssignmentStatus,
 )
@@ -58,9 +62,7 @@ router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
 
 
 def _active_assignment_expiry(assignment) -> datetime:
-    expires_at = assignment.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    expires_at = as_utc(assignment.expires_at)
     if (
         assignment.status != TaskAssignmentStatus.RESERVED
         or expires_at <= datetime.now(timezone.utc)
@@ -77,6 +79,20 @@ def _ttl_until(expires_at: datetime) -> int:
     if ttl <= 0:
         raise HTTPException(status_code=404, detail="Assignment is no longer active")
     return ttl
+
+
+async def _require_assignment_access(
+    session: AsyncSession, assignment: TaskAssignment, user: CurrentUserContext,
+    denied_message: str,
+) -> bool:
+    owns_assignment = assignment.worker_id == user.user_id
+    if owns_assignment and not user.is_superuser and Role.WORKER not in user.roles:
+        raise ForbiddenException("The worker role is required to access this assignment")
+    if not owns_assignment and not await can_review_assignment(
+        session, assignment, user.user_id, user.roles, user.is_superuser
+    ):
+        raise ForbiddenException(denied_message)
+    return owns_assignment
 
 
 @router.get("/mine", response_model=list[AssignmentHistoryRead])
@@ -103,20 +119,9 @@ async def get_task_assignments(session: db_session, user: WorkerUser, user_id: U
 @router.get("/{task_assignment_id}", response_model=TaskAssignmentSafeRead)
 async def get_task_assignment(session: db_session, user: CurrentUser, task_assignment_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, task_assignment_id)
-    if (
-        assignment.worker_id == user.user_id
-        and not user.is_superuser
-        and Role.WORKER not in user.roles
-    ):
-        raise ForbiddenException("The worker role is required to access this assignment")
-    if assignment.worker_id != user.user_id and not await can_review_assignment(
-        session,
-        assignment,
-        user.user_id,
-        user.roles,
-        user.is_superuser,
-    ):
-        raise ForbiddenException("You do not have access to this assignment")
+    await _require_assignment_access(
+        session, assignment, user, "You do not have access to this assignment"
+    )
     return assignment
 
 
@@ -129,21 +134,9 @@ async def post_reserve_task(session: db_session, user: WorkerUser, request: Task
 @router.get("/{assignment_id}/view", response_model=TaskAssignmentView)
 async def get_assignment_view(session: db_session, user: CurrentUser, assignment_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
-    owns_assignment = assignment.worker_id == user.user_id
-    if (
-        owns_assignment
-        and not user.is_superuser
-        and Role.WORKER not in user.roles
-    ):
-        raise ForbiddenException("The worker role is required to access this assignment")
-    if not owns_assignment and not await can_review_assignment(
-        session,
-        assignment,
-        user.user_id,
-        user.roles,
-        user.is_superuser,
-    ):
-        raise ForbiddenException("You do not have access to review this assignment")
+    owns_assignment = await _require_assignment_access(
+        session, assignment, user, "You do not have access to review this assignment"
+    )
     if owns_assignment:
         _active_assignment_expiry(assignment)
     access_user_id = user.user_id if owns_assignment else None
@@ -171,21 +164,9 @@ async def put_assignment_draft(
 @router.get("/{assignment_id}/files/{resource_id}")
 async def get_assignment_file(session: db_session, user: CurrentUser, assignment_id: UUID, resource_id: UUID):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
-    owns_assignment = assignment.worker_id == user.user_id
-    if (
-        owns_assignment
-        and not user.is_superuser
-        and Role.WORKER not in user.roles
-    ):
-        raise ForbiddenException("The worker role is required to access this assignment")
-    if not owns_assignment and not await can_review_assignment(
-        session,
-        assignment,
-        user.user_id,
-        user.roles,
-        user.is_superuser,
-    ):
-        raise ForbiddenException("You do not have access to review this assignment")
+    owns_assignment = await _require_assignment_access(
+        session, assignment, user, "You do not have access to review this assignment"
+    )
     expires_at = _active_assignment_expiry(assignment) if owns_assignment else None
     access_user_id = user.user_id if owns_assignment else None
     resource = await fetch_task_assignment_view(session, assignment_id, access_user_id, resource_id=resource_id)

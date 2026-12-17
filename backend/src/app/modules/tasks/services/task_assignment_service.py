@@ -7,6 +7,7 @@ from sqlalchemy import desc, or_
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import (
     BadRequestException,
     TaskAlreadyReservedException,
@@ -167,10 +168,6 @@ async def reserve_task(
 
     return assignment
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 async def _fetch_active_worker_assignment(
     session: AsyncSession,
     assignment_id: UUID,
@@ -188,7 +185,7 @@ async def _fetch_active_worker_assignment(
     if (
         assignment is None
         or assignment.status != TaskAssignmentStatus.RESERVED
-        or _as_utc(assignment.expires_at) <= datetime.now(timezone.utc)
+        or as_utc(assignment.expires_at) <= datetime.now(timezone.utc)
     ):
         raise TaskAssignmentNotFoundException()
     return assignment

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { listTasks, type Task, type TaskAnswerType, type TaskContentType } from "@/api/tasks";
+import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
 
 const contentTypes: TaskContentType[] = [
   "text",
@@ -98,15 +99,10 @@ export default function TasksPage() {
               <tbody>
                 {tasks.map((task) => (
                   <tr key={task.id} className="border-b last:border-0">
-                    <td className="max-w-sm p-4">
-                      <p className="line-clamp-2 font-medium">
-                        {String(task.data_json.instruction || "Untitled task")}
-                      </p>
-                    </td>
+                    <TaskTitleCell task={task} />
                     <td className="p-4">{task.reward}</td>
                     <td className="p-4">{task.time_limit_minutes} min</td>
-                    <td className="p-4">{task.task_content_type}</td>
-                    <td className="p-4">{task.task_answer_type}</td>
+                    <TaskTypeCells task={task} />
                     <td className="p-4">
                       <Button
                         variant="link"

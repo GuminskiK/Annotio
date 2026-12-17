@@ -22,6 +22,7 @@ from src.app.core.storage import object_storage
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.FileUpload import FileUploadSession
+from src.app.modules.tasks.services.upload_cleanup import delete_upload_sessions
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     OPEN_ASSIGNMENT_STATUSES,
@@ -575,19 +576,7 @@ async def delete_task_and_preserve_assignment_history(
             await object_storage.delete(response_file.storage_path)
             await session.delete(response_file)
 
-    uploads_filters = [FileUploadSession.task_id == task.id]
-    if assignment_ids:
-        uploads_filters.append(FileUploadSession.assignment_id.in_(assignment_ids))
-    uploads_result = await session.exec(
-        select(FileUploadSession).where(or_(*uploads_filters))
-    )
-    for upload in uploads_result.all():
-        if upload.status == "pending":
-            await object_storage.abort_multipart_upload(
-                upload.storage_path,
-                upload.multipart_upload_id,
-            )
-        await session.delete(upload)
+    await delete_upload_sessions(session, [task.id], assignment_ids)
 
     resources_result = await session.exec(
         select(ResourceFile).where(ResourceFile.task_id == task.id)

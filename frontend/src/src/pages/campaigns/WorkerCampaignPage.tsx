@@ -4,6 +4,7 @@ import { getWorkerCampaignView, type WorkerCampaignView } from "@/api/campaigns"
 import { listTasks, type Task } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
 
 export default function WorkerCampaignPage() {
   const { campaignId } = useParams();
@@ -112,15 +113,10 @@ export default function WorkerCampaignPage() {
                   <tbody>
                     {tasks.map((task) => (
                       <tr key={task.id} className="border-b last:border-0">
-                        <td className="max-w-sm p-4">
-                          <p className="line-clamp-2 font-medium">
-                            {String(task.data_json.instruction || "Untitled task")}
-                          </p>
-                        </td>
+                        <TaskTitleCell task={task} />
                         <td className="p-4">{task.reward}</td>
                         <td className="p-4">{task.time_limit_minutes} min</td>
-                        <td className="p-4">{task.task_content_type}</td>
-                        <td className="p-4">{task.task_answer_type}</td>
+                        <TaskTypeCells task={task} />
                         <td className="p-4">
                           <Button size="sm" onClick={() => navigate(`/tasks/${task.id}/execute`)}>
                             Start task

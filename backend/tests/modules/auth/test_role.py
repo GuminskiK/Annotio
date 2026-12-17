@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from sqlmodel import select
 from src.app.modules.audit.models.QualityMetric import QualityMetric
@@ -196,4 +198,5 @@ async def test_admin_can_block_user_and_revoke_sessions_and_api_key(
     assert response.status_code == 200
     assert response.json()["is_blocked"] is False
     assert await fake_redis.get(f"session:{session_id}") is None
-    assert await fake_redis.get(f"apikey:{api_key.hashed_key}") is not None
+    cached_key = await fake_redis.get(f"apikey:{api_key.hashed_key}")
+    assert json.loads(cached_key)["session_id"] == f"api-key:{api_key.id}"

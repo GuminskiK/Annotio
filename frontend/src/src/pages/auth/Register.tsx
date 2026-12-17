@@ -7,7 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/custom/PasswordInput";
-import { PasswordRequirements, passwordRequirements } from "@/components/custom/PasswordRequirements";
+import { PasswordRequirements } from "@/components/custom/PasswordRequirements";
+import { passwordRequirements } from "@/lib/userValidation";
 
 export default function Register() {
   const navigate = useNavigate();

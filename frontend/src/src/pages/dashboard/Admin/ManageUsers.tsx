@@ -20,6 +20,7 @@ import { Field, FieldGroup } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/custom/PasswordInput"
+import { passwordRequirements, validateUserFields } from "@/lib/userValidation"
 import type { UserReadData, UserCreateData } from "@/api/auth/types" // Dodano UserCreateData
 import { useEffect, useState, useRef } from "react"
 import { getAllUsers, createUser, setUserBlocked } from "@/api/auth/users"
@@ -39,19 +40,7 @@ export default function ManageUsers() {
   const [errors, setErrors] = useState({ username: "", password: "", confirmPassword: "" });
   const [passwordValue, setPasswordValue] = useState("");
 
-  // Ocena siły hasła
-  const getPasswordStrength = (pass: string) => {
-    let score = 0
-    if (!pass) return score
-    if (pass.length >= 12) score += 1
-    if (/[a-z]/.test(pass)) score += 1
-    if (/[A-Z]/.test(pass)) score += 1
-    if (/[0-9]/.test(pass)) score += 1
-    if (/[^a-zA-Z0-9]/.test(pass)) score += 1
-    return score
-  }
-
-  const strengthScore = getPasswordStrength(passwordValue)
+  const strengthScore = passwordRequirements.filter((requirement) => requirement.test(passwordValue)).length
 
   const getStrengthColor = (score: number) => {
     if (score === 0) return "bg-gray-200"
@@ -100,37 +89,13 @@ export default function ManageUsers() {
     const password = formData.get("password") as string
     const confirmPassword = formData.get("confirm-password") as string
 
-    let hasError = false
-    const newErrors = { username: "", password: "", confirmPassword: "" }
-
     if (!username || !password) {
       toast.info("Fill in the required fields.")
       return
     }
 
-    if (username) {
-      if (!/^[a-zA-Z0-9]+$/.test(username)) {
-        newErrors.username = "Username can contain only letters and numbers."
-        hasError = true
-      }
-      if (username.length < 3 || username.length > 40) {
-        newErrors.username = "Username must be between 3 and 40 characters."
-        hasError = true
-      }
-    }
-
-    if (password) {
-      if (strengthScore < 5) {
-        newErrors.password = "Password is too weak."
-        hasError = true
-      }
-      if (password !== confirmPassword) {
-        newErrors.confirmPassword = "Passwords do not match."
-        hasError = true
-      }
-    }
-
-    if (hasError) {
+    const newErrors = validateUserFields(username, password, confirmPassword)
+    if (Object.values(newErrors).some(Boolean)) {
       setErrors(newErrors)
       return
     }

@@ -1,5 +1,3 @@
-import hashlib
-import json
 import secrets
 from uuid import UUID
 
@@ -15,19 +13,16 @@ from src.app.core.logger import get_logger
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Users import Role, User
+from src.app.modules.auth.utils.api_keys import api_key_cache_payload, hash_api_key
 
 logger = get_logger(__name__)
-
-
-def _hash_api_key(api_key: str) -> str:
-    return hashlib.sha256(api_key.encode()).hexdigest()
 
 
 async def generate_api_key_for_user(
     session: AsyncSession, user_id: UUID, name: str, redis: redis.Redis
 ):
     key = secrets.token_urlsafe(32)
-    hashed = _hash_api_key(key)
+    hashed = hash_api_key(key)
     statement = select(User).where(User.id == user_id)
     result = await session.exec(statement)
     user = result.one_or_none()
@@ -46,16 +41,7 @@ async def generate_api_key_for_user(
 
     await redis.set(
         f"apikey:{hashed}",
-        json.dumps({
-            "id": str(user.id),
-            "session_id": f"api-key:{apikey.id}",
-            "username": user.username,
-            "roles": [getattr(role, "value", role) for role in user.roles],
-            "is_superuser": user.is_superuser,
-            "is_totp_enabled": user.is_totp_enabled,
-            "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
-            "is_blocked": user.is_blocked,
-        }),
+        api_key_cache_payload(user, apikey),
     )
 
     logger.info("api_key_saved_to_db", user_id=user_id)

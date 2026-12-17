@@ -8,6 +8,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
+from src.app.core.datetime_utils import as_utc
 from src.app.core.exceptions import ConflictException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
@@ -32,16 +33,36 @@ EXPORT_STATUS_FAILED = "FAILED"
 EXPORT_STATUS_EXPIRED = "EXPIRED"
 
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 def _archive_ttl(size_bytes: int) -> timedelta:
     if size_bytes <= 1024**3:
         return timedelta(hours=1)
     if size_bytes <= 10 * 1024**3:
         return timedelta(hours=6)
     return timedelta(hours=24)
+
+
+async def _create_export_job(
+    session: AsyncSession,
+    user_id: UUID,
+    assignment_ids: list[UUID],
+    new_only: bool,
+    *,
+    task_id: UUID | None = None,
+    campaign_id: UUID | None = None,
+) -> ExportJob:
+    if not assignment_ids:
+        raise ConflictException("There are no accepted responses to export")
+    job = ExportJob(
+        user_id=user_id,
+        task_id=task_id,
+        campaign_id=campaign_id,
+        new_only=new_only,
+        assignment_ids_json=[str(assignment_id) for assignment_id in assignment_ids],
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job
 
 
 async def create_task_export_job(
@@ -56,18 +77,9 @@ async def create_task_export_job(
         user_id,
         new_only,
     )
-    if not assignment_ids:
-        raise ConflictException("There are no accepted responses to export")
-    job = ExportJob(
-        user_id=user_id,
-        task_id=task_id,
-        new_only=new_only,
-        assignment_ids_json=[str(assignment_id) for assignment_id in assignment_ids],
+    return await _create_export_job(
+        session, user_id, assignment_ids, new_only, task_id=task_id
     )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job
 
 
 async def create_campaign_export_job(
@@ -82,18 +94,9 @@ async def create_campaign_export_job(
         user_id,
         new_only,
     )
-    if not assignment_ids:
-        raise ConflictException("There are no accepted responses to export")
-    job = ExportJob(
-        user_id=user_id,
-        campaign_id=campaign_id,
-        new_only=new_only,
-        assignment_ids_json=[str(assignment_id) for assignment_id in assignment_ids],
+    return await _create_export_job(
+        session, user_id, assignment_ids, new_only, campaign_id=campaign_id
     )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job
 
 
 async def list_user_export_jobs(
@@ -341,7 +344,7 @@ async def cleanup_expired_export_archives() -> None:
                 EXPORT_STATUS_FAILED,
                 EXPORT_STATUS_EXPIRED,
             }
-            or (job.expires_at is not None and _as_utc(job.expires_at) <= now)
+            or (job.expires_at is not None and as_utc(job.expires_at) <= now)
         ]
 
     for job in expired_jobs:

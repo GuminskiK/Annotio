@@ -1,4 +1,3 @@
-import json
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -45,6 +44,7 @@ from src.app.modules.auth.services.session_service import (
     getSessionsByUserId,
     updateSession,
 )
+from src.app.modules.auth.utils.api_keys import api_key_cache_payload
 from src.app.modules.auth.utils.auth_utils import get_password_hash
 from src.app.modules.auth.utils.email_crypto import encrypt_email
 from src.app.modules.auth.utils.jwt import create_token, decode_token
@@ -401,15 +401,16 @@ async def remove_user(
     logger.info("user_deletion_requested", user_id=str(user.id))
     return _user_read_with_plaintext_email(user)
 
-async def change_account_status(session: db_session, activate_token:str):
-
+async def _user_from_token(
+    session: AsyncSession, token: str, expected_type: TokenTypes
+) -> tuple[User, str]:
     try:
-        payload = decode_token(activate_token)
+        payload = decode_token(token)
     except Exception as e:
         logger.warning("token_decode_failed", error=str(e))
         raise InvalidTokenException()
 
-    if payload.get("typ") != TokenTypes.ACTIVATE:
+    if payload.get("typ") != expected_type:
         logger.warning("wrong_token_type_presented", typ=payload.get("typ"))
         raise WrongTokenTypeException()
 
@@ -426,6 +427,11 @@ async def change_account_status(session: db_session, activate_token:str):
     if not user:
         logger.warning("user_not_found")
         raise UserNotFoundException()
+    return user, jti
+
+
+async def change_account_status(session: db_session, activate_token:str):
+    user, _ = await _user_from_token(session, activate_token, TokenTypes.ACTIVATE)
     if user.deletion_requested_at is not None or user.is_anonymized:
         raise InvalidTokenException()
 
@@ -488,30 +494,9 @@ async def change_password(
     plain_password: str,
 ):
 
-    try:
-        payload = decode_token(password_change_token)
-    except Exception as e:
-        logger.warning("token_decode_failed", error=str(e))
-        raise InvalidTokenException()
-
-    if payload.get("typ") != TokenTypes.CHANGE_PASSWORD:
-        logger.warning("wrong_token_type_presented", typ=payload.get("typ"))
-        raise WrongTokenTypeException()
-
-    jti = payload.get("jti")
-    if not jti:
-        logger.warning("token_missing_jti")
-        raise InvalidTokenException()
-    
-    user_id = payload.get("id")
-
-    if not user_id:
-        logger.warning("token_missing_user_id")
-        raise InvalidTokenException()
-    user = await get_user_by_id(session, UUID(user_id))
-    if not user:
-        logger.warning("user_not_found")
-        raise UserNotFoundException()
+    user, jti = await _user_from_token(
+        session, password_change_token, TokenTypes.CHANGE_PASSWORD
+    )
     if user.is_blocked or user.deletion_requested_at is not None:
         raise InvalidTokenException()
 
@@ -551,18 +536,7 @@ async def _sync_blocked_user_access(
         else:
             await redis_client.set(
                 cache_key,
-                json.dumps(
-                    {
-                        "id": str(user.id),
-                        "username": user.username,
-                        "roles": [getattr(role, "value", role) for role in user.roles],
-                        "is_superuser": user.is_superuser,
-                        "session_id": str(api_key.id),
-                        "is_totp_enabled": user.is_totp_enabled,
-                        "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
-                        "is_blocked": user.is_blocked,
-                    }
-                ),
+                api_key_cache_payload(user, api_key),
             )
 
 

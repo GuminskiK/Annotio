@@ -4,6 +4,7 @@ import { getMyTasks, type Task } from "@/api/tasks";
 import { getMyCampaigns, type Campaign } from "@/api/campaigns";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
 
 export default function MyTasksPage() {
   const navigate = useNavigate();
@@ -56,15 +57,10 @@ export default function MyTasksPage() {
                 <tbody>
                   {tasks.map((task) => (
                     <tr key={task.id} className="border-b last:border-0">
-                      <td className="max-w-sm p-4">
-                        <p className="line-clamp-2 font-medium">
-                          {String(task.data_json.instruction || "Untitled task")}
-                        </p>
-                      </td>
+                      <TaskTitleCell task={task} />
                       <td className="p-4">{task.reward}</td>
                       <td className="p-4">{task.required_assignments}</td>
-                      <td className="p-4">{task.task_content_type}</td>
-                      <td className="p-4">{task.task_answer_type}</td>
+                      <TaskTypeCells task={task} />
                       <td className="max-w-40 p-4">{campaignNames.get(task.campaign_id) || "—"}</td>
                       <td className="p-4">
                         <Button

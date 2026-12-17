@@ -1,4 +1,3 @@
-import hashlib
 import json
 from typing import Annotated
 from uuid import UUID
@@ -17,15 +16,13 @@ from src.app.deps.dbs import db_deps, db_session, redis_pure
 from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Users import Role, User
+from src.app.modules.auth.utils.api_keys import hash_api_key
 from src.app.modules.auth.services.session_service import (
     deleteSession,
     getSessionDataFromCookie,
 )
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
-def _hash_api_key(api_key: str) -> str:
-    return hashlib.sha256(api_key.encode()).hexdigest()
 
 class AuthDependency:
     def __init__(self, session_cookie_name: str, session_ttl: int, redis: redis.Redis):
@@ -130,7 +127,7 @@ class AuthDependency:
             )
         
         if api_key:
-            hashed_key = _hash_api_key(api_key)
+            hashed_key = hash_api_key(api_key)
             redis_cache_key = f"apikey:{hashed_key}"
             
             cached_key_data = await self.redis.get(redis_cache_key)

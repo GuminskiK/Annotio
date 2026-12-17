@@ -42,13 +42,12 @@ main_logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    import json
-
     from sqlalchemy.orm import selectinload
     from sqlmodel import select
 
     from src.app.modules.audit.services.quality_worker import quality_worker
     from src.app.modules.auth.models.Users import User
+    from src.app.modules.auth.utils.api_keys import api_key_cache_payload
     from src.app.modules.auth.utils.auth_utils import get_password_hash
     from src.app.modules.auth.utils.email_crypto import encrypt_email
     from src.app.modules.auth.utils.users_utils import get_blind_index
@@ -69,16 +68,7 @@ async def lifespan(app: FastAPI):
                     continue
                 await db_deps.get_redis().set(
                     f"apikey:{api_key.hashed_key}",
-                    json.dumps({
-                        "id": str(api_key.user_id),
-                        "session_id": f"api-key:{api_key.id}",
-                        "username": user.username,
-                        "roles": [getattr(role, "value", role) for role in user.roles],
-                        "is_superuser": user.is_superuser,
-                        "is_totp_enabled": user.is_totp_enabled,
-                        "avatar_url": "/api/users/me/avatar" if user.avatar_url else None,
-                        "is_blocked": user.is_blocked,
-                    }),
+                    api_key_cache_payload(user, api_key),
                 )
 
         query_users = select(User)

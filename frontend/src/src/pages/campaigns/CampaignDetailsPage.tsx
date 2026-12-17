@@ -23,6 +23,7 @@ import {
   type Task,
 } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
+import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { downloadJson } from "@/lib/downloadJson";
@@ -485,16 +486,11 @@ export default function CampaignDetailsPage() {
                   <tbody>
                     {tasks.map((task) => (
                       <tr key={task.id} className="border-b last:border-0">
-                        <td className="max-w-sm p-4">
-                          <p className="line-clamp-2 font-medium">
-                            {String(task.data_json.instruction || "Untitled task")}
-                          </p>
-                        </td>
+                        <TaskTitleCell task={task} />
                         <td className="p-4">{task.active ? "Active" : "Ended"}</td>
                         <td className="p-4">{task.reward}</td>
                         <td className="p-4">{task.required_assignments}</td>
-                        <td className="p-4">{task.task_content_type}</td>
-                        <td className="p-4">{task.task_answer_type}</td>
+                        <TaskTypeCells task={task} />
                         <td className="p-4">
                           <Button
                             variant="outline"

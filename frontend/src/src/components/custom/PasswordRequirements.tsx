@@ -1,13 +1,6 @@
 import { useState } from "react";
 import { Label } from "@/components/ui/label";
-
-export const passwordRequirements = [
-  { label: "At least 12 characters long", test: (value: string) => value.length >= 12 },
-  { label: "Must contain at least one uppercase letter", test: (value: string) => /[A-Z]/.test(value) },
-  { label: "Must contain at least one lowercase letter", test: (value: string) => /[a-z]/.test(value) },
-  { label: "Must contain at least one digit", test: (value: string) => /\d/.test(value) },
-  { label: "Must contain at least one special character", test: (value: string) => /[^a-zA-Z0-9]/.test(value) },
-];
+import { passwordRequirements } from "@/lib/userValidation";
 
 interface PasswordRequirementsProps {
   password: string;
