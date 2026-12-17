@@ -16,9 +16,15 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ADMIN_USERNAME: str = "admin123"
     ADMIN_PASSWORD: str = "changeme"
+    COMPOSE_PROJECT_NAME: str = "annotio"
+    LOGIN_RATE_LIMIT: str = "5/minute"
+    REGISTRATION_RATE_LIMIT: str = "5/minute"
+    PASSWORD_RESET_REQUEST_RATE_LIMIT: str = "3/minute"
+    PASSWORD_RESET_RATE_LIMIT: str = "5/minute"
+    LOGIN_DELAY_SECONDS: float = Field(default=1, ge=0)
+    MFA_PENDING_TTL_SECONDS: int = Field(default=300, gt=0)
 
     # Session settings
-    SESSION_SECRET_KEY: str = "your-super-strategic-secret-key-change-this"
     SESSION_COOKIE_NAME: str = "session_id"
     SESSION_TTL: int = 3600  # seconds
     SESSION_REMEMBER_TTL: int = 60 * 60 * 24 * 30  # 30 days
@@ -50,9 +56,6 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "Annotio"
 
-    SESSION_COOKIE_NAME: str = "session_id"
-    SESSION_TTL: int = 3600  # seconds
-
     DUMMY_HASH: str = "$argon2id$v=19$m=65536,t=2,p=2$Wm9uZQ$Wm9uZQ"
     ACTIVATE_TOKEN_EXPIRE_DAYS: int = 7
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
@@ -69,11 +72,15 @@ class Settings(BaseSettings):
     STRIPE_CONNECT_WEBHOOK_SECRET: SecretStr = SecretStr("")
     STRIPE_API_VERSION: str = "2026-11-18.endive"
     STRIPE_RECONCILIATION_INTERVAL_SECONDS: int = Field(default=60, gt=0)
+    STRIPE_RECONCILIATION_MIN_AGE_MINUTES: int = Field(default=2, ge=0)
+    STRIPE_REQUEST_TIMEOUT_SECONDS: int = Field(default=20, gt=0)
+    STRIPE_CLOSURE_RETRY_HOURS: int = Field(default=6, gt=0)
+    STRIPE_CLOSURE_WAIT_ALERT_DAYS: int = Field(default=7, gt=0)
+    STRIPE_CLOSURE_FAILURE_ALERT_COUNT: int = Field(default=3, gt=0)
 
     MIN_REWARD_AMOUNT: int = 0
     MIN_TASK_TIME_LIMIT_MINUTES: int = 1
     MAX_UPLOAD_FILE_SIZE_BYTES: int = Field(default=5 * 1024 * 1024 * 1024, gt=0)
-    MAX_UPLOAD_REQUEST_SIZE_BYTES: int = Field(default=250 * 1024 * 1024, gt=0)
     MAX_TASK_UPLOAD_FILES: int = Field(default=100, gt=0)
     MAX_TASK_RESOURCE_SIZE_BYTES: int = Field(default=20 * 1024 * 1024 * 1024, gt=0)
     MAX_ASSIGNMENT_RESPONSE_SIZE_BYTES: int = Field(
@@ -84,6 +91,8 @@ class Settings(BaseSettings):
     S3_PRESIGNED_URL_TTL_SECONDS: int = Field(default=3600, gt=0, le=604800)
     UPLOAD_SESSION_TTL_HOURS: int = Field(default=24, gt=0)
     UPLOAD_CLEANUP_INTERVAL_SECONDS: int = Field(default=3600, gt=0)
+    UPLOAD_CLEANUP_BATCH_SIZE: int = Field(default=100, gt=0)
+    EXPORT_WORKER_INTERVAL_SECONDS: int = Field(default=5, gt=0)
 
     MIN_RANKING_TASK_NUMBER: int = 10
     MAX_REJECTION_RATE: float = 0.4

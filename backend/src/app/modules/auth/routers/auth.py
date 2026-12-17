@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Body, Form, Request, Response
 from src.app.core.config import settings
-from src.app.core.exceptions import InvalidCredentialsException
 from src.app.core.rate_limiting import limiter
 from src.app.deps.dbs import db_session, redis_client
 from src.app.modules.auth.services.auth_service import login, login_mfa, logout
@@ -27,7 +26,7 @@ async def csrf_token(
 
 
 @router.post("/login")
-@limiter.limit("5/minute")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
 async def login_route(    
     request: Request,
     response: Response,
@@ -51,7 +50,7 @@ async def login_route(
     return login_response
 
 @router.post("/login/mfa")
-@limiter.limit("5/minute")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
 async def login_mfa_route(
     request: Request,
     response: Response,

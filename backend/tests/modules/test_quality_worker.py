@@ -372,24 +372,24 @@ async def test_auto_accept_waits_for_campaign_delay_and_accepts_at_zero(
         status=TaskAssignmentStatus.SUBMITTED,
         submitted_at=now,
     )
-    legacy = TaskAssignment(
+    missing_submission_time = TaskAssignment(
         task_id=task.id,
         worker_id=user.id,
         status=TaskAssignmentStatus.SUBMITTED,
         submitted_at=None,
         reserved_at=now - timedelta(hours=7),
     )
-    db_session.add_all([waits, immediate, legacy])
+    db_session.add_all([waits, immediate, missing_submission_time])
     await db_session.commit()
 
     await auto_accept_submissions(db_session, now)
 
     await db_session.refresh(waits)
     await db_session.refresh(immediate)
-    await db_session.refresh(legacy)
+    await db_session.refresh(missing_submission_time)
     assert waits.status == TaskAssignmentStatus.SUBMITTED
     assert immediate.status == TaskAssignmentStatus.SUBMITTED
-    assert legacy.status == TaskAssignmentStatus.ACCEPTED
+    assert missing_submission_time.status == TaskAssignmentStatus.SUBMITTED
 
     campaign.auto_accept_delay_hours = 0
     db_session.add(campaign)

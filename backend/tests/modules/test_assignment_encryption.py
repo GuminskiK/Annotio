@@ -1,14 +1,7 @@
 import base64
-import importlib.util
-import json
 import secrets
-from pathlib import Path
-from uuid import uuid4
 
 import pytest
-import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import text
@@ -20,14 +13,14 @@ from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
 from src.app.modules.tasks.models.Tasks import Task
 
 
-def test_decrypts_email_encrypted_with_previous_format():
+def test_decrypts_email_encrypted_with_gcm_envelope():
     key = base64.b64decode(settings.EMAIL_ENCRYPTION_KEY)
     nonce = secrets.token_bytes(12)
     encrypted = AESGCM(key).encrypt(
         nonce, b"person@example.com", b"annotio:user-email:v1"
     )
-    old_format = "gcm:v1:" + base64.urlsafe_b64encode(nonce + encrypted).decode()
-    assert decrypt_email(old_format) == "person@example.com"
+    ciphertext = "gcm:v1:" + base64.urlsafe_b64encode(nonce + encrypted).decode()
+    assert decrypt_email(ciphertext) == "person@example.com"
 
 
 def test_assignment_key_is_required_valid_and_distinct(monkeypatch):
@@ -99,53 +92,3 @@ def test_ciphertext_rejects_wrong_keys_and_field_swaps(monkeypatch):
     monkeypatch.setattr(settings, "ASSIGNMENT_ENCRYPTION_KEY", SecretStr(other_key))
     with pytest.raises(ValueError, match="Ciphertext is invalid"):
         result.process_result_value(cipher, dialect())
-
-
-def test_migration_encrypts_existing_json_and_downgrade_restores_it(monkeypatch):
-    path = (
-        Path(__file__)
-        .parents[2]
-        .joinpath("alembic", "versions", "d8a19f3c7b62_encrypt_assignment_json.py")
-    )
-    spec = importlib.util.spec_from_file_location(
-        "assignment_encryption_migration", path
-    )
-    assert spec is not None and spec.loader is not None
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-    engine = sa.create_engine("sqlite://")
-    assignment_id = uuid4()
-    metadata = sa.MetaData()
-    assignments = sa.Table(
-        "taskassignment",
-        metadata,
-        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
-        sa.Column("result_data_json", sa.JSON()),
-        sa.Column("draft_data_json", sa.JSON()),
-    )
-    with engine.begin() as connection:
-        metadata.create_all(connection)
-        connection.execute(
-            assignments.insert(),
-            {
-                "id": assignment_id,
-                "result_data_json": {"answer": "existing result"},
-                "draft_data_json": {"answer": "existing draft"},
-            },
-        )
-        monkeypatch.setattr(
-            migration, "op", Operations(MigrationContext.configure(connection))
-        )
-        migration.upgrade()
-        row = connection.execute(
-            text("SELECT result_data_json, draft_data_json FROM taskassignment")
-        ).one()
-        assert all(value.startswith("gcm:v1:") for value in row)
-        assert all("existing" not in value for value in row)
-
-        migration.downgrade()
-        row = connection.execute(
-            text("SELECT result_data_json, draft_data_json FROM taskassignment")
-        ).one()
-        assert json.loads(row[0]) == {"answer": "existing result"}
-        assert json.loads(row[1]) == {"answer": "existing draft"}

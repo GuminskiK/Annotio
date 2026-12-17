@@ -3,7 +3,6 @@ import asyncio
 
 from src.app.core.exceptions import UserNotFoundException
 from src.app.deps.dbs import db_deps, redis_pure
-from src.app.modules.auth.models.CurrentUserContext import CurrentUserContext
 from src.app.modules.auth.models.Users import UserUpdate
 from src.app.modules.auth.services.users_service import update_user
 from src.app.modules.auth.utils.users_utils import get_user_by_username
@@ -27,13 +26,6 @@ async def reset_password(args):
             if not user:
                 raise UserNotFoundException()
             
-            # context = CurrentUserContext(
-            #     session_id="reset-password-session",
-            #     user_id=user.id,
-            #     username=args.username,
-            #     is_totp_enabled=False
-            # )
-
             await update_user(
                 redis_pure,
                 session,

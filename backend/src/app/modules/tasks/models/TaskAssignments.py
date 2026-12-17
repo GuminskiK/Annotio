@@ -65,9 +65,6 @@ class TaskAssignment(TaskAssignmentBase, table=True):
     task: Optional["Task"] = Relationship(back_populates="assignments")
     worker: Optional["User"] = Relationship(back_populates="task_assignments")
 
-class TaskAssignmentCreate(TaskAssignmentBase):
-    pass
-
 class TaskAssignmentRead(TaskAssignmentBase):
     id: uuid.UUID
     task_id: uuid.UUID | None

@@ -2,6 +2,7 @@ import pyotp
 import pytest
 from sqlmodel import func, select
 
+from src.app.core.config import settings
 from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.models.Users import User
 
@@ -104,7 +105,8 @@ async def test_disable_2fa_with_backup_code_consumes_codes(
 
 
 @pytest.mark.asyncio
-async def test_login_with_2fa(client, user, db_session, fake_redis):
+async def test_login_with_2fa(client, user, db_session, fake_redis, monkeypatch):
+    monkeypatch.setattr(settings, "MFA_PENDING_TTL_SECONDS", 123)
     user.is_totp_enabled = True
     user.totp_secret = pyotp.random_base32()
     await db_session.commit()
@@ -124,6 +126,7 @@ async def test_login_with_2fa(client, user, db_session, fake_redis):
     assert "mfa_token" in login_data
 
     mfa_token = login_data["mfa_token"]
+    assert fake_redis.expires[f"mfa_pending:{mfa_token}"] == 123
 
     mfa_response = client.post(
         "/auth/login/mfa",

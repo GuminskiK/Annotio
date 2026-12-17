@@ -89,18 +89,6 @@ async def revoke_user_api_key(
     return {"message": "api key revoked"}
 
 
-async def get_user_by_api_key(session: AsyncSession, api_key: str) -> User | None:
-    hashed = _hash_api_key(api_key)
-    result = await session.exec(select(APIKey).where(APIKey.hashed_key == hashed))
-    apikey = result.one_or_none()
-    if not apikey:
-        return None
-    user_result = await session.exec(select(User).where(User.id == apikey.user_id))
-    user = user_result.one_or_none()
-    if not user:
-        return None
-    return user
-
 async def fetch_user_apikeys(user: CurrentUserContext, session: AsyncSession):
     result = await session.exec(select(APIKey).where(APIKey.user_id == user.user_id))
     apikeys = result.all()

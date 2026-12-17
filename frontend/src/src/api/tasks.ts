@@ -23,10 +23,6 @@ export type QuestionnaireQuestion = {
   options?: string[];
 };
 
-export type StoredQuestionnaireQuestion =
-  | QuestionnaireQuestion
-  | (Omit<QuestionnaireQuestion, "answer_type"> & { answer_type: "file" });
-
 export type Task = {
   id: string;
   campaign_id: string;
@@ -42,7 +38,7 @@ export type Task = {
   data_json: {
     instruction?: string;
     options?: string[];
-    questions?: StoredQuestionnaireQuestion[];
+    questions?: QuestionnaireQuestion[];
     annotation_labels?: string[];
     [key: string]: unknown;
   };
@@ -66,7 +62,7 @@ export type AssignmentView = {
   data_json: {
     instruction?: string;
     options?: string[];
-    questions?: StoredQuestionnaireQuestion[];
+    questions?: QuestionnaireQuestion[];
     annotation_labels?: string[];
     [key: string]: unknown;
   };

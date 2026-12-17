@@ -1,7 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, inspect, or_
+from sqlalchemy import inspect, or_
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -114,13 +114,7 @@ async def auto_accept_submissions(session: AsyncSession, now: datetime) -> None:
             .where(
                 assignment_columns.status == TaskAssignmentStatus.SUBMITTED,
                 campaign_columns.auto_accept_delay_hours == delay_hours,
-                or_(
-                    assignment_columns.submitted_at <= deadline,
-                    and_(
-                        assignment_columns.submitted_at.is_(None),
-                        assignment_columns.reserved_at <= deadline,
-                    ),
-                ),
+                assignment_columns.submitted_at <= deadline,
             )
         )
         for candidate, task, campaign in candidates_result.all():
@@ -142,8 +136,9 @@ async def auto_accept_submissions(session: AsyncSession, now: datetime) -> None:
                 )
             )
             current_delay = delay_result.one()
-            submitted_at = assignment.submitted_at or assignment.reserved_at
-            if submitted_at > now - timedelta(hours=current_delay):
+            if assignment.submitted_at is None:
+                raise ValueError(f"Submitted assignment {assignment.id} has no submission time")
+            if assignment.submitted_at > now - timedelta(hours=current_delay):
                 continue
 
             assignment.status = TaskAssignmentStatus.ACCEPTED

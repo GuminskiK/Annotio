@@ -4,9 +4,7 @@ from uuid import UUID, NAMESPACE_URL, uuid5
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from src.app.modules.campaigns.models.Campaigns import Campaign
-from src.app.modules.auth.models.Users import User
-from src.app.modules.finance.models.Wallet import Wallet
-from src.app.core.exceptions import BadRequestException, UserNotFoundException, WalletNotFoundException, CampaignNotFoundException
+from src.app.core.exceptions import BadRequestException, CampaignNotFoundException
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.utils.finance_utils import (
     _get_wallet_for_update,

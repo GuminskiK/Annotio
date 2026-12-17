@@ -20,7 +20,7 @@ async def cleanup_expired_uploads_once() -> int:
                 FileUploadSession.expires_at <= datetime.now(timezone.utc),
             )
             .order_by(FileUploadSession.expires_at)
-            .limit(100)
+            .limit(settings.UPLOAD_CLEANUP_BATCH_SIZE)
             .with_for_update(skip_locked=True)
         )
         uploads = list(result.all())

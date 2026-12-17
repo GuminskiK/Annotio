@@ -26,14 +26,6 @@ class ResourceFile(ResourceFileBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     task: "Task" = Relationship(back_populates="resource_files")
 
-class ResourceFileCreate(ResourceFileBase):
-    pass
-
-
-class ResourceFileRead(ResourceFileBase):
-    id: uuid.UUID
-
-
 class TaskResourceRead(SQLModel):
     id: uuid.UUID
     original_name: str

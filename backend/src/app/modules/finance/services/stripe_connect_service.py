@@ -44,7 +44,7 @@ async def _stripe_request(
         headers["Content-Type"] = "application/x-www-form-urlencoded"
 
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=settings.STRIPE_REQUEST_TIMEOUT_SECONDS) as client:
             response = await client.request(
                 method,
                 f"{STRIPE_API_URL}{path}",

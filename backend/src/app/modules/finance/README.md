@@ -27,12 +27,8 @@ For isolated tests without Stripe, set `MANUAL_PAYMENT_TEST_MODE=true` while
 immediately and do not move real money. Never enable this mode in an environment
 with real users or real balances. Both modes cannot be enabled together.
 
-Existing pending operations created before removal of administrator approval
-retain their history. Stripe operations over the current limit are not newly
-submitted; a previously sent transfer can still be reconciled. Review any old
-manual pending operations and any legacy operations over the limit before
-deployment. The old `MAX_WITHDRAWAL_AMOUNT_WITHOUT_APPROVAL` setting no longer
-controls payments.
+Stripe operations over the current limit are not newly submitted; a previously
+sent transfer can still be reconciled.
 
 ## Stripe flow and recovery
 
@@ -53,7 +49,7 @@ controls payments.
   and, while the Annotio account exists, the worker. Events are deduplicated.
   The administrator can look up the connected account in Stripe Dashboard.
 - The background reconciliation worker checks pending Stripe operations after
-  two minutes and then every `STRIPE_RECONCILIATION_INTERVAL_SECONDS`
+  `STRIPE_RECONCILIATION_MIN_AGE_MINUTES` (default 2) and then every `STRIPE_RECONCILIATION_INTERVAL_SECONDS`
   (default 60). It checks Checkout status and looks up transfers by their unique
   operation group before retrying or settling. Errors are logged as
   `stripe_payment_reconciliation_failed` and must be monitored.
@@ -69,9 +65,10 @@ After an Annotio account is deleted, the privacy worker uses its encrypted
 connected-account ID to check and close the Stripe account. It checks all payout
 pages and waits while a payout is pending or in transit; a recent failed payout
 raises an administrator notification. Stripe can also refuse closure for a
-remaining balance or pending resources. These normal waits are retried every six
-hours and generate an administrator notification after seven days. Other
-failures generate a notification after three consecutive attempts; retries
+remaining balance or pending resources. These normal waits are retried every
+`STRIPE_CLOSURE_RETRY_HOURS` (default 6) and generate an administrator notification
+after `STRIPE_CLOSURE_WAIT_ALERT_DAYS` (default 7). Other failures generate a
+notification after `STRIPE_CLOSURE_FAILURE_ALERT_COUNT` (default 3) consecutive attempts; retries
 continue. The worker checks whether the account is already closed before each
 attempt and removes the encrypted queue entry only after verifying closure.
 

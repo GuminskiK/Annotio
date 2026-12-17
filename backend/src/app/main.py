@@ -48,15 +48,12 @@ async def lifespan(app: FastAPI):
     from sqlmodel import select
 
     from src.app.modules.audit.services.quality_worker import quality_worker
-    from src.app.modules.auth.models.BackupCodes import BackupCode
-    from src.app.modules.auth.models.Users import Role, User
+    from src.app.modules.auth.models.Users import User
     from src.app.modules.auth.utils.auth_utils import get_password_hash
     from src.app.modules.auth.utils.email_crypto import encrypt_email
     from src.app.modules.auth.utils.users_utils import get_blind_index
     from src.app.modules.finance.services.reconciliation_worker import reconciliation_worker
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
-    from src.app.modules.tasks.models.ResourceFile import ResourceFile
-    from src.app.modules.tasks.models.TaskAssignments import TaskAssignment
     from src.app.modules.tasks.services.export_jobs import export_worker
     from src.app.modules.tasks.services.file_upload_worker import file_upload_worker
 

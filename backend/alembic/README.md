@@ -19,3 +19,8 @@ alembic upgrade head
 Docker Compose applies migrations before starting the backend.
 The application does not create database tables at runtime; apply migrations
 before starting the backend outside Docker as well.
+
+The migration history was replaced by a new baseline during development. A
+database created from the previous history cannot be upgraded to this baseline:
+recreate the development database and run `alembic upgrade head` before seeding.
+This operation discards its existing data.

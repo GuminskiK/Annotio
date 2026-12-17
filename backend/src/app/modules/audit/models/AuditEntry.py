@@ -18,12 +18,3 @@ class AuditEntryBase(SQLModel):
 
 class AuditEntry(AuditEntryBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-
-
-class AuditEntryCreate(AuditEntryBase):
-    pass
-
-
-class AuditEntryRead(AuditEntryBase):
-    id: uuid.UUID
-

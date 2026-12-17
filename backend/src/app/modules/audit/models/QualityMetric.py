@@ -21,16 +21,5 @@ class QualityMetric(QualityMetricBase, table=True):
     user: "User" = Relationship(back_populates="quality_metric")
 
 
-class QualityMetricCreate(QualityMetricBase):
-    user_id: uuid.UUID
-
-
 class QualityMetricRead(QualityMetricBase):
     user_id: uuid.UUID
-
-# Do usunięcia ?
-class QualityMetricUpdate(SQLModel):
-    rejection_rate: float | None = None
-
-    rejected_tasks: int | None = None
-    total_tasks: int | None = None

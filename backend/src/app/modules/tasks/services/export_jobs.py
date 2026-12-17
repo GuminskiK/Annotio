@@ -7,6 +7,7 @@ from sqlalchemy import update
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.app.core.config import settings
 from src.app.core.exceptions import ConflictException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
@@ -374,7 +375,7 @@ async def _export_generation_loop() -> None:
             raise
         except Exception:
             logger.exception("export_generation_worker_iteration_failed")
-        await asyncio.sleep(5)
+        await asyncio.sleep(settings.EXPORT_WORKER_INTERVAL_SECONDS)
 
 
 async def _export_cleanup_loop() -> None:
@@ -385,7 +386,7 @@ async def _export_cleanup_loop() -> None:
             raise
         except Exception:
             logger.exception("export_cleanup_worker_iteration_failed")
-        await asyncio.sleep(5)
+        await asyncio.sleep(settings.EXPORT_WORKER_INTERVAL_SECONDS)
 
 
 async def export_worker() -> None:

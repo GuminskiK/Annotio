@@ -36,7 +36,7 @@ type QuestionType = (typeof questionTypes)[number];
 type QuestionDraft = {
   id: string;
   prompt: string;
-  answer_type: QuestionType | "file";
+  answer_type: QuestionType;
   options: string;
 };
 type SelectedFile = { id: string; file: File };
@@ -1031,11 +1031,6 @@ export default function TaskWizard() {
                       value={question.answer_type}
                       onChange={(event) => updateQuestion(question.id, "answer_type", event.target.value)}
                     >
-                      {question.answer_type === "file" && (
-                        <option value="file" disabled>
-                          file (legacy; unsupported)
-                        </option>
-                      )}
                       {questionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                     </select>
                     {(question.answer_type === "single_choice" || question.answer_type === "multiple_choice") && (

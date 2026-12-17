@@ -3,11 +3,6 @@ import type { UserReadData, User, UserCreateData, UserUpdateData } from './types
 
 export type BusinessRole = 'requester' | 'worker' | 'auditor';
 
-export const addUserRole = async (userId: string, role: BusinessRole): Promise<UserReadData> => {
-    const response = await api.patch(`/api/users/${userId}/roles`, { role });
-    return response.data;
-};
-
 export const addMyRole = async (
     role: Exclude<BusinessRole, 'worker'>,
 ): Promise<{ roles: BusinessRole[] }> => {

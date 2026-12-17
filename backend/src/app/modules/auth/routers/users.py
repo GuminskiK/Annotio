@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Body, File, Request, Response, UploadFile
 from fastapi.responses import Response as FileResponse
 
+from src.app.core.config import settings
 from src.app.core.exceptions import ForbiddenException
 from src.app.core.rate_limiting import limiter
 from src.app.core.storage import object_storage
@@ -37,7 +38,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.post("", response_model=UserRead, status_code=201)
-@limiter.limit("5/minute")
+@limiter.limit(settings.REGISTRATION_RATE_LIMIT)
 async def post_user(
     request: Request,
     session: db_session,
@@ -58,7 +59,7 @@ async def get_current_user( current_user: CurrentUser):
 
 
 @router.post("/forgot_password")
-@limiter.limit("3/minute")
+@limiter.limit(settings.PASSWORD_RESET_REQUEST_RATE_LIMIT)
 async def forgot_password(
     request: Request,
     session: db_session,
@@ -71,7 +72,7 @@ async def forgot_password(
 
 
 @router.patch("/change_password/{password_change_token}")
-@limiter.limit("5/minute")
+@limiter.limit(settings.PASSWORD_RESET_RATE_LIMIT)
 async def patch_password(
     request: Request,
     session: db_session,

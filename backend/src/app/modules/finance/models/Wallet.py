@@ -18,14 +18,5 @@ class Wallet(WalletBase, table=True):
     transactions: list["Transaction"] = Relationship(back_populates="wallet")
 
 
-class WalletCreate(WalletBase):
-    user_id: uuid.UUID
-
-
 class WalletRead(WalletBase):
     user_id: uuid.UUID
-
-
-class WalletUpdate(SQLModel):
-    available_balance: Decimal | None = None
-    locked_balance: Decimal | None = None

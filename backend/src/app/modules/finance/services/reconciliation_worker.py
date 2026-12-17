@@ -54,7 +54,9 @@ async def reconcile_payment_operation(operation_id: UUID) -> None:
 async def reconcile_pending_payments() -> None:
     if not settings.STRIPE_CONNECT_ENABLED:
         return
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=2)
+    cutoff = datetime.now(timezone.utc) - timedelta(
+        minutes=settings.STRIPE_RECONCILIATION_MIN_AGE_MINUTES
+    )
     async with db_deps.AsyncSessionLocal() as session:
         result = await session.exec(
             select(PaymentOperation.id).where(

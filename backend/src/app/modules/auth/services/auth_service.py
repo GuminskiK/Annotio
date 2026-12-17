@@ -36,7 +36,7 @@ async def login(
     remember_me: bool = False,
 ) -> dict:
 
-    await asyncio.sleep(1)
+    await asyncio.sleep(settings.LOGIN_DELAY_SECONDS)
 
     if not username or not password:
         logger.warning("missing_credentials_attempt")
@@ -66,7 +66,7 @@ async def login(
 
         await redis.setex(
             f"mfa_pending:{mfa_token}",
-            300,
+            settings.MFA_PENDING_TTL_SECONDS,
             json.dumps({"user_id": str(user.id), "remember_me": remember_me}),
         )
 

@@ -43,14 +43,8 @@ python -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32
 Keep the key secret and back it up separately from database backups; losing it
 makes encrypted results and drafts unreadable. Do not change it without a
 planned re-encryption of existing data and a way to restore older backups.
-The migration encrypts existing JSON values and requires the key, an online
-database, and a maintenance window with all application writers stopped. Its
-downgrade restores plaintext JSON and also requires the same key.
-
-The migration does not remove plaintext from pre-existing database backups,
-PostgreSQL WAL, replicas, or disk snapshots. Protect and retire these according
-to the retention policy. JSON exports, decrypted application memory, and other
-database columns are not covered by this encryption.
+JSON exports, decrypted application memory, and other database columns are not
+covered by this encryption.
 
 ## Local configuration
 
@@ -93,6 +87,8 @@ configured separately in backend settings. Part URLs are requested immediately
 before a batch of up to four parts, and transient part failures are retried once
 with a fresh URL. The Nginx `/s3/` request-body limit is 24 MiB; adjust it if
 `S3_MULTIPART_PART_SIZE_BYTES` is raised beyond that limit.
+Expired upload cleanup uses `UPLOAD_CLEANUP_BATCH_SIZE` (default 100) per
+`UPLOAD_CLEANUP_INTERVAL_SECONDS` interval.
 
 ## ZIP exports
 
@@ -109,6 +105,8 @@ must call `POST /api/export/jobs/{id}/confirm` after downloading to mark the
 included answers as downloaded for the "only new" filter. Issuing a URL does
 not mark them downloaded. Confirmation is an assertion by the client, not
 proof that the full transfer completed. Expired archives can be generated again.
+Export generation and cleanup poll every `EXPORT_WORKER_INTERVAL_SECONDS`
+(default 5).
 Range requests can be attempted against the S3 URL while it is valid; obtaining
 a new URL does not itself guarantee that a browser resumes an existing download.
 
@@ -180,10 +178,7 @@ Administrators can view the platform balance and transfers, but cannot initiate
 a transfer of another user's funds. Existing unconfirmed deletion requests do
 not imply consent to a transfer.
 
-Apply the current Alembic migration before deploying these changes. Downgrade
-is blocked if it would discard platform transfers, pending Stripe account
-references, queued storage deletions, or new account-closure state. Connected
-Stripe accounts are closed separately after payout checks; outstanding problems
+Connected Stripe accounts are closed separately after payout checks; outstanding problems
 are retried and reported to administrators as described in the finance README.
 This is pseudonymization, not a
 guarantee that personal information is absent from task content, exports,

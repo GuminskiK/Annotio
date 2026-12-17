@@ -18,15 +18,3 @@ class DisputeBase(SQLModel):
 
 class Dispute(DisputeBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-
-
-class DisputeCreate(DisputeBase):
-    pass
-
-
-class DisputeRead(DisputeBase):
-    id: uuid.UUID
-
-
-class DisputeUpdate(SQLModel):
-    status: DisputeStatus | None = None

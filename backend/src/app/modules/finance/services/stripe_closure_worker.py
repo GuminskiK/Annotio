@@ -18,8 +18,6 @@ from src.app.modules.finance.services.stripe_connect_service import (
 from src.app.modules.notifications.models.Notifications import Notification
 
 logger = get_logger(__name__)
-RETRY_INTERVAL = timedelta(hours=6)
-WAIT_ALERT_DELAY = timedelta(days=7)
 WAIT_CODES = {"cannot_delete_account_with_balance", "pending_transactions_cannot_be_deleted"}
 
 
@@ -43,9 +41,11 @@ async def _waiting(session: AsyncSession, item: PendingStripeAccountClosure, now
     item.last_error = reason
     if item.waiting_since is None:
         item.waiting_since = now
-    if not item.waiting_alerted and now - _utc(item.waiting_since) >= WAIT_ALERT_DELAY:
+    if not item.waiting_alerted and now - _utc(item.waiting_since) >= timedelta(
+        days=settings.STRIPE_CLOSURE_WAIT_ALERT_DAYS
+    ):
         item.waiting_alerted = await notify_admins(
-            session, f"Stripe account closure {item.id} has been waiting for at least 7 days. Review it in Privacy monitoring."
+            session, f"Stripe account closure {item.id} has been waiting for at least {settings.STRIPE_CLOSURE_WAIT_ALERT_DAYS} days. Review it in Privacy monitoring."
         )
 
 
@@ -63,7 +63,7 @@ async def process_stripe_closure(session: AsyncSession, item_id: UUID, now: date
         await session.rollback()
         return False
 
-    item.next_attempt_at = now + RETRY_INTERVAL
+    item.next_attempt_at = now + timedelta(hours=settings.STRIPE_CLOSURE_RETRY_HOURS)
     try:
         account_id = decrypt_text(
             item.encrypted_account_id,
@@ -113,9 +113,9 @@ async def process_stripe_closure(session: AsyncSession, item_id: UUID, now: date
         item.last_error = "closure_check_failed"
         logger.exception("stripe_account_closure_attempt_failed", closure_id=str(item.id))
 
-    if item.failure_count >= 3 and not item.error_alerted:
+    if item.failure_count >= settings.STRIPE_CLOSURE_FAILURE_ALERT_COUNT and not item.error_alerted:
         item.error_alerted = await notify_admins(
-            session, f"Stripe account closure {item.id} failed at least 3 times. Review it in Privacy monitoring."
+            session, f"Stripe account closure {item.id} failed at least {settings.STRIPE_CLOSURE_FAILURE_ALERT_COUNT} times. Review it in Privacy monitoring."
         )
     session.add(item)
     await session.commit()

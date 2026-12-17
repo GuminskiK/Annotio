@@ -22,7 +22,6 @@ from src.app.modules.auth.services.session_service import deleteSession, getSess
 from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.campaigns.services.campaign_service import release_assignment_reserve_if_campaign_stopped
-from src.app.modules.finance.models.IdempotencyKey import IdempotencyKey
 from src.app.modules.finance.models.PaymentOperation import PaymentOperation, PaymentOperationStatus
 from src.app.modules.finance.models.PendingStripeAccountClosure import PendingStripeAccountClosure
 from src.app.modules.finance.models.Transaction import Transaction
@@ -228,7 +227,6 @@ async def close_confirmed_account(session: AsyncSession, redis_client, user_id: 
     await session.exec(update(Notification).where(col(Notification.sender_user_id) == user_id).values(sender_user_id=None))
     await session.exec(delete(BackupCode).where(col(BackupCode.user_id) == user_id))
     await session.exec(delete(QualityMetric).where(col(QualityMetric.user_id) == user_id))
-    await session.exec(delete(IdempotencyKey).where(col(IdempotencyKey.user_id) == user_id))
     await session.exec(delete(Transaction).where(col(Transaction.wallet_id) == user_id))
     await session.exec(delete(PaymentOperation).where(col(PaymentOperation.user_id) == user_id))
     if user.stripe_account_id:

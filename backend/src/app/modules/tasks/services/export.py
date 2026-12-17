@@ -339,24 +339,3 @@ async def fetch_task_result(
         result_count=len(assignment_ids),
     )
     return payload
-
-
-async def fetch_campaign_result(
-    session: AsyncSession,
-    campaign_id: UUID,
-    user_id: UUID,
-    new_only: bool = False,
-) -> dict[str, Any]:
-    payload, assignment_ids, _ = await fetch_campaign_export_bundle(
-        session,
-        campaign_id,
-        user_id,
-        new_only,
-    )
-    logger.info(
-        "campaign_result_exported",
-        campaign_id=str(campaign_id),
-        user_id=str(user_id),
-        assignment_count=len(assignment_ids),
-    )
-    return payload

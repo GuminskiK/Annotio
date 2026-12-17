@@ -95,6 +95,33 @@ async def test_stripe_closure_retries_and_alerts_after_three_errors(db_session, 
 
 
 @pytest.mark.asyncio
+async def test_stripe_closure_uses_configured_retry_and_alert_threshold(db_session, user, monkeypatch):
+    user.is_superuser = True
+    item = _pending_stripe_closure()
+    db_session.add_all([user, item])
+    await db_session.commit()
+    item_id = item.id
+    monkeypatch.setattr(settings, "STRIPE_CLOSURE_RETRY_HOURS", 2)
+    monkeypatch.setattr(settings, "STRIPE_CLOSURE_FAILURE_ALERT_COUNT", 2)
+
+    async def failing_account(_account_id):
+        raise stripe_connect_service.StripeAPIError("api_error")
+
+    monkeypatch.setattr(stripe_closure_worker, "retrieve_connected_account", failing_account)
+    now = datetime.now(timezone.utc)
+    await stripe_closure_worker.process_stripe_closure(db_session, item_id, now)
+    assert item.failure_count == 1
+    await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(hours=1))
+    item = await db_session.get(PendingStripeAccountClosure, item_id)
+    assert item.failure_count == 1
+    await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(hours=2))
+    assert item.failure_count == 2 and item.error_alerted
+    notices = (await db_session.exec(select(Notification))).all()
+    assert len(notices) == 1
+    assert "at least 2 times" in notices[0].message
+
+
+@pytest.mark.asyncio
 async def test_stripe_closure_waits_for_payout_then_verifies_close(db_session, user, monkeypatch):
     user.is_superuser = True
     item = _pending_stripe_closure()

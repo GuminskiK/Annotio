@@ -1,7 +1,7 @@
-import os
 from typing import Any
 
 import aiodocker
+from src.app.core.config import settings
 from src.app.core.exceptions import (
     ContainerNotFoundException,
     FailedToExecuteActionOnContainerException,
@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 
 class DockerManager:
     def __init__(self) -> None:
-        self.allowed_project = os.getenv("COMPOSE_PROJECT_NAME", "annotio").lower()
+        self.allowed_project = settings.COMPOSE_PROJECT_NAME.lower()
 
     def _is_project_container(self, container_data: dict[str, Any]) -> bool:
         labels = container_data.get("Labels") or container_data.get("Config", {}).get("Labels") or {}

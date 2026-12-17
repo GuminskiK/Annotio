@@ -14,7 +14,7 @@ import {
 import {
   type AssignmentView,
   type ResponseFile,
-  type StoredQuestionnaireQuestion,
+  type QuestionnaireQuestion,
 } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -293,7 +293,7 @@ export default function TaskAssignmentSurface({
     }
   };
 
-  const requiredQuestions: StoredQuestionnaireQuestion[] = questions;
+  const requiredQuestions: QuestionnaireQuestion[] = questions;
   const isAnswerComplete = (key: string, type: string, answerOptions: string[]) => {
     if (type === "file") {
       const uploadedIds = new Set(
@@ -315,7 +315,6 @@ export default function TaskAssignmentSurface({
     ? annotation.items.length > 0
     : view.task_answer_type === "questionnaire"
       ? requiredQuestions.length > 0 && requiredQuestions.every((question) =>
-        question.answer_type !== "file" &&
         isAnswerComplete(question.id, question.answer_type, question.options || []),
       )
       : isAnswerComplete(
@@ -589,13 +588,7 @@ export default function TaskAssignmentSurface({
                 <section key={question.id} className="space-y-3 rounded-md border p-4">
                   <h3 className="font-medium">{index + 1}. {question.prompt}</h3>
                   <p className="text-xs text-muted-foreground">{answerLabel(question.answer_type)}</p>
-                  {question.answer_type === "file" ? (
-                    <p className="text-sm text-destructive">
-                      This legacy questionnaire uses file answers and can no longer be submitted.
-                    </p>
-                  ) : (
-                    renderAnswerField(question.id, question.answer_type, question.options || [])
-                  )}
+                  {renderAnswerField(question.id, question.answer_type, question.options || [])}
                 </section>
               ))
             : renderAnswerField("answer", view.task_answer_type, options)}

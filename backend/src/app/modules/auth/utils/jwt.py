@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -13,10 +12,6 @@ APP_NAME = settings.APP_NAME
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _hash_jti(jti: str) -> str:
-    return hashlib.sha256(jti.encode()).hexdigest()
 
 
 def create_token(

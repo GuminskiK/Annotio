@@ -20,10 +20,3 @@ class AccessLog(AccessLogBase, table = True):
     id: int | None = Field(default=None, primary_key=True)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     user: Optional["User"] = Relationship()
-
-class AccessLogCreate(AccessLogBase):
-    pass
-
-class AccessLogRead(AccessLogBase):
-    id: int
-    timestamp: datetime
