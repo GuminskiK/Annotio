@@ -10,10 +10,12 @@ from src.app.modules.auth.utils.email_crypto import decrypt_email
 from src.app.modules.finance.services.payment_operation_service import (
     handle_stripe_checkout_event,
 )
+from src.app.modules.finance.services.stripe_payout_events import handle_failed_payout
 from src.app.modules.finance.services.stripe_connect_service import (
     create_connected_account,
     create_onboarding_link,
     get_connected_account_status,
+    verify_connect_webhook_event,
     verify_webhook_event,
 )
 
@@ -104,4 +106,27 @@ async def receive_stripe_webhook(request: Request, session: db_session):
         return {"received": True, "handled": True}
 
     logger.info("stripe_webhook_event_ignored", event_type=event_type)
+    return {"received": True, "handled": False}
+
+
+@webhook_router.post("/connect-webhook")
+async def receive_stripe_connect_webhook(request: Request, session: db_session):
+    if not settings.STRIPE_CONNECT_ENABLED:
+        raise HTTPException(status_code=404, detail="Stripe Connect is disabled")
+    signature = request.headers.get("stripe-signature")
+    if not signature:
+        raise HTTPException(status_code=400, detail="Missing Stripe signature")
+    try:
+        event = verify_connect_webhook_event(await request.body(), signature)
+    except (ValueError, stripe.SignatureVerificationError) as error:
+        logger.warning("stripe_connect_webhook_signature_invalid")
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature") from error
+    if event.get("type") == "payout.failed":
+        try:
+            await handle_failed_payout(session, event)
+        except ValueError as error:
+            logger.warning("stripe_invalid_payout_event")
+            raise HTTPException(status_code=400, detail="Invalid Stripe payout event") from error
+        return {"received": True, "handled": True}
+    logger.info("stripe_connect_webhook_event_ignored", event_type=event.get("type"))
     return {"received": True, "handled": False}

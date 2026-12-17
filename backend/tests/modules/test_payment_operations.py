@@ -1,5 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import hashlib
+import hmac
+import json
+import time
 from urllib.parse import parse_qsl
 from uuid import uuid4
 
@@ -9,19 +13,27 @@ from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlmodel import select
 
-from src.app.core.config import settings
+from src.app.core.config import Settings, settings
+from src.app.core.encryption import decode_key, encrypt_text
+from src.app.core.system_account import SYSTEM_USER_ID
+from src.app.modules.auth.models.Users import User
+from src.app.modules.auth.services.users_service import remove_user
 from src.app.modules.finance.models.PaymentOperation import (
     PaymentOperation,
     PaymentOperationStatus,
     PaymentOperationType,
 )
 from src.app.modules.finance.models.Transaction import Transaction
+from src.app.modules.finance.models.PendingStripeAccountClosure import PendingStripeAccountClosure
+from src.app.modules.notifications.models.Notifications import Notification
 from src.app.modules.finance.models.Wallet import Wallet
 from src.app.modules.finance.routers import stripe_connect
 from src.app.modules.finance.services import (
     payment_operation_service,
     reconciliation_worker,
     stripe_connect_service,
+    stripe_closure_worker,
+    stripe_payout_events,
 )
 from src.app.modules.finance.services.payment_operation_service import (
     create_checkout_for_payment_operation,
@@ -29,7 +41,285 @@ from src.app.modules.finance.services.payment_operation_service import (
     handle_stripe_checkout_event,
     process_stripe_withdrawal,
 )
+from src.app.modules.finance.services.system_wallet import (
+    get_system_wallet,
+    transfer_wallet_to_system,
+)
 from tests.conf_and_utils.sql_lite import TestingSessionLocal
+
+
+def _pending_stripe_closure():
+    return PendingStripeAccountClosure(
+        encrypted_account_id=encrypt_text(
+            "acct_test123",
+            decode_key(settings.EMAIL_ENCRYPTION_KEY),
+            b"annotio:stripe-account-closure:v1",
+        )
+    )
+
+
+def test_stripe_requires_connect_webhook_secret():
+    with pytest.raises(ValueError, match="STRIPE_CONNECT_WEBHOOK_SECRET"):
+        Settings(
+            _env_file=None,
+            ASSIGNMENT_ENCRYPTION_KEY=settings.ASSIGNMENT_ENCRYPTION_KEY,
+            STRIPE_CONNECT_ENABLED=True,
+            STRIPE_SECRET_KEY=SecretStr("sk_test_example"),
+            STRIPE_WEBHOOK_SECRET=SecretStr("whsec_platform"),
+            STRIPE_CONNECT_WEBHOOK_SECRET=SecretStr(""),
+        )
+
+
+@pytest.mark.asyncio
+async def test_stripe_closure_retries_and_alerts_after_three_errors(db_session, user, monkeypatch):
+    user.is_superuser = True
+    item = _pending_stripe_closure()
+    db_session.add_all([user, item])
+    await db_session.commit()
+    item_id = item.id
+
+    async def failing_account(_account_id):
+        raise stripe_connect_service.StripeAPIError("api_error")
+
+    monkeypatch.setattr(stripe_closure_worker, "retrieve_connected_account", failing_account)
+    now = datetime.now(timezone.utc)
+    for attempt in range(3):
+        assert not await stripe_closure_worker.process_stripe_closure(
+            db_session, item_id, now + timedelta(hours=6 * attempt)
+        )
+    item = await db_session.get(PendingStripeAccountClosure, item_id)
+    assert item.failure_count == 3 and item.error_alerted
+    assert len((await db_session.exec(select(Notification))).all()) == 1
+    assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(hours=12, minutes=1))
+    assert len((await db_session.exec(select(Notification))).all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_stripe_closure_waits_for_payout_then_verifies_close(db_session, user, monkeypatch):
+    user.is_superuser = True
+    item = _pending_stripe_closure()
+    db_session.add_all([user, item])
+    await db_session.commit()
+    item_id = item.id
+    state = {"closed": False, "payout": "in_transit", "close_calls": 0}
+
+    async def account(_account_id):
+        return {"closed": state["closed"], "applied_configurations": ["recipient"]}
+
+    async def payouts(_account_id):
+        return [{"id": "po_test", "status": state["payout"]}]
+
+    async def close(_account_id, configurations):
+        assert configurations == ["recipient"]
+        state["closed"] = True
+        state["close_calls"] += 1
+        return {}
+
+    monkeypatch.setattr(stripe_closure_worker, "retrieve_connected_account", account)
+    monkeypatch.setattr(stripe_closure_worker, "get_connected_account_payouts", payouts)
+    monkeypatch.setattr(stripe_closure_worker, "close_connected_account", close)
+    now = datetime.now(timezone.utc)
+    assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now)
+    assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(days=7))
+    item = await db_session.get(PendingStripeAccountClosure, item_id)
+    assert item.failure_count == 0 and item.waiting_alerted
+    assert state["close_calls"] == 0
+    assert len((await db_session.exec(select(Notification))).all()) == 1
+    state["payout"] = "paid"
+    assert await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(days=7, hours=6))
+    assert await db_session.get(PendingStripeAccountClosure, item_id) is None
+    assert state["close_calls"] == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_stripe_payout_notifies_once(db_session, user, requester_user, monkeypatch):
+    import stripe
+
+    user.stripe_account_id = "acct_test123"
+    requester_user.is_superuser = True
+    db_session.add_all([user, requester_user])
+    await db_session.commit()
+    event = stripe.Event.construct_from({
+        "id": "evt_test123",
+        "account": "acct_test123",
+        "data": {"object": {"id": "po_test", "status": "failed"}},
+    }, "sk_test_dummy")
+    monkeypatch.setattr(stripe.Webhook, "construct_event", lambda *_args: event)
+    assert stripe_connect_service.verify_webhook_event(b"{}", "signature")["data"]["object"]["status"] == "failed"
+    await stripe_payout_events.handle_failed_payout(db_session, event)
+    await stripe_payout_events.handle_failed_payout(db_session, event)
+    notices = (await db_session.exec(select(Notification))).all()
+    assert {notice.recipient_user_id for notice in notices} == {user.id, requester_user.id}
+    assert len(notices) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_payout_alerts_without_closing_account(db_session, user, monkeypatch):
+    user.is_superuser = True
+    item = _pending_stripe_closure()
+    db_session.add_all([user, item])
+    await db_session.commit()
+    item_id = item.id
+
+    async def account(_account_id):
+        return {"closed": False, "applied_configurations": ["recipient"]}
+
+    async def payouts(_account_id):
+        return [{"id": "po_test", "status": "failed"}]
+
+    async def close(_account_id, _configurations):
+        pytest.fail("An account with a failed payout must not be closed")
+
+    monkeypatch.setattr(stripe_closure_worker, "retrieve_connected_account", account)
+    monkeypatch.setattr(stripe_closure_worker, "get_connected_account_payouts", payouts)
+    monkeypatch.setattr(stripe_closure_worker, "close_connected_account", close)
+    now = datetime.now(timezone.utc)
+    assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now)
+    assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(hours=6))
+    item = await db_session.get(PendingStripeAccountClosure, item_id)
+    assert item.last_error == "payout_failed" and item.failure_count == 0
+    assert len((await db_session.exec(select(Notification))).all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_stripe_balance_wait_is_not_counted_as_failure(db_session, user, monkeypatch):
+    user.is_superuser = True
+    item = _pending_stripe_closure()
+    db_session.add_all([user, item])
+    await db_session.commit()
+    item_id = item.id
+
+    async def account(_account_id):
+        return {"closed": False, "applied_configurations": ["recipient"]}
+
+    async def payouts(_account_id):
+        return []
+
+    async def close(_account_id, _configurations):
+        raise stripe_connect_service.StripeAPIError("cannot_delete_account_with_balance")
+
+    monkeypatch.setattr(stripe_closure_worker, "retrieve_connected_account", account)
+    monkeypatch.setattr(stripe_closure_worker, "get_connected_account_payouts", payouts)
+    monkeypatch.setattr(stripe_closure_worker, "close_connected_account", close)
+    now = datetime.now(timezone.utc)
+    for hours in (0, 6, 12):
+        assert not await stripe_closure_worker.process_stripe_closure(db_session, item_id, now + timedelta(hours=hours))
+    item = await db_session.get(PendingStripeAccountClosure, item_id)
+    assert item.failure_count == 0 and item.last_error == "stripe_balance_or_pending_resources"
+    assert not (await db_session.exec(select(Notification))).all()
+
+
+@pytest.mark.asyncio
+async def test_connected_payout_listing_paginates_with_account_header(monkeypatch):
+    real_client = httpx.AsyncClient
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        if "starting_after" not in request.url.params:
+            return httpx.Response(200, json={"data": [{"id": "po_1", "status": "paid"}], "has_more": True})
+        return httpx.Response(200, json={"data": [{"id": "po_2", "status": "pending"}], "has_more": False})
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(
+        stripe_connect_service.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    payouts = await stripe_connect_service.get_connected_account_payouts("acct_test123")
+    assert [payout["id"] for payout in payouts] == ["po_1", "po_2"]
+    assert all(request.headers["Stripe-Account"] == "acct_test123" for request in requests)
+    assert requests[1].url.params["starting_after"] == "po_1"
+
+
+def test_stripe_closures_are_admin_only(authenticated_client):
+    assert authenticated_client.get("/privacy/stripe-closures").status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_connect_webhook_verifies_its_own_secret_and_notifies(
+    client, db_session, user, requester_user, monkeypatch
+):
+    user.stripe_account_id = "acct_test123"
+    requester_user.is_superuser = True
+    db_session.add_all([user, requester_user])
+    await db_session.commit()
+    monkeypatch.setattr(settings, "STRIPE_CONNECT_ENABLED", True)
+    monkeypatch.setattr(settings, "STRIPE_CONNECT_WEBHOOK_SECRET", SecretStr("whsec_connect_test"))
+    event = {
+        "id": "evt_test456", "object": "event", "type": "payout.failed",
+        "account": "acct_test123",
+        "data": {"object": {"id": "po_test", "object": "payout", "status": "failed"}},
+    }
+    payload = json.dumps(event).encode()
+    timestamp = str(int(time.time()))
+    signature = hmac.new(
+        b"whsec_connect_test", timestamp.encode() + b"." + payload, hashlib.sha256
+    ).hexdigest()
+    headers = {"stripe-signature": f"t={timestamp},v1={signature}"}
+    assert client.post("/stripe/connect-webhook", content=payload, headers={"stripe-signature": "bad"}).status_code == 400
+    assert client.post("/stripe/connect-webhook", content=payload, headers=headers).status_code == 200
+    assert client.post("/stripe/connect-webhook", content=payload, headers=headers).status_code == 200
+    notices = (await db_session.exec(select(Notification))).all()
+    assert {user.id, requester_user.id} <= {notice.recipient_user_id for notice in notices}
+    assert len(notices) == len({notice.recipient_user_id for notice in notices})
+
+
+@pytest.mark.asyncio
+async def test_system_wallet_is_singleton_and_account_cannot_be_deleted(
+    db_session, fake_redis
+):
+    wallet = await get_system_wallet(db_session)
+    await db_session.commit()
+    assert wallet.user_id == SYSTEM_USER_ID
+    assert wallet.available_balance == Decimal("0")
+    assert (await get_system_wallet(db_session)).user_id == wallet.user_id
+    user = await db_session.get(User, SYSTEM_USER_ID)
+    assert user is not None
+    assert user.is_blocked and user.is_anonymized and not user.is_activated
+    with pytest.raises(HTTPException) as error:
+        await remove_user(fake_redis, db_session, SYSTEM_USER_ID)
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_system_wallet_transfer_preserves_balances_and_is_idempotent(db_session, user):
+    wallet = await db_session.get(Wallet, user.id)
+    wallet.available_balance = Decimal("12.50")
+    wallet.locked_balance = Decimal("7.25")
+    db_session.add(wallet)
+    await db_session.commit()
+    transfer = await transfer_wallet_to_system(db_session, user.id)
+    await db_session.commit()
+    system_wallet = await get_system_wallet(db_session)
+    assert system_wallet.available_balance == Decimal("12.50")
+    assert system_wallet.locked_balance == Decimal("7.25")
+    assert wallet.available_balance == wallet.locked_balance == Decimal("0")
+    assert (await transfer_wallet_to_system(db_session, user.id)).id == transfer.id
+    assert system_wallet.available_balance == Decimal("12.50")
+    assert system_wallet.locked_balance == Decimal("7.25")
+
+
+def test_system_wallet_rejects_non_admins(authenticated_client):
+    assert authenticated_client.get("/wallet/system").status_code == 403
+
+
+def test_system_wallet_is_visible_to_admin(client, override_admin):
+    response = client.get("/wallet/system")
+    assert response.status_code == 200
+    assert response.json()["user_id"] == str(SYSTEM_USER_ID)
+    assert Decimal(response.json()["available_balance"]) == 0
+
+
+def test_account_closure_requires_explicit_confirmation(authenticated_client):
+    assert authenticated_client.delete("/users/me").status_code == 422
+    assert authenticated_client.request(
+        "DELETE", "/users/me", json={"confirm_forfeit": False}
+    ).status_code == 403
+    response = authenticated_client.request(
+        "DELETE", "/users/me", json={"confirm_forfeit": True}
+    )
+    assert response.status_code == 200
+    assert authenticated_client.get("/users/me").status_code == 401
 
 
 @pytest.mark.asyncio

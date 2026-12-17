@@ -51,6 +51,7 @@ class TaskAssignment(TaskAssignmentBase, table=True):
     task_id: uuid.UUID | None = Field(default=None, foreign_key="task.id", index=True)
     worker_id: uuid.UUID | None = Field(default=None, foreign_key="user.id", index=True)
     worker_history_id: uuid.UUID | None = Field(default=None, index=True)
+    platform_payout: bool = Field(default=False)
     task_title: str | None = Field(default=None)
     reserved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     draft_data_json: dict[str, Any] | None = Field(

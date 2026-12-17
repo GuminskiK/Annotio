@@ -60,6 +60,7 @@ class User(UserBase, table=True):
     avatar_url: str | None = Field(default=None)
     stripe_account_id: str | None = Field(default=None, unique=True, index=True)
     deletion_requested_at: datetime | None = Field(default=None, index=True)
+    closure_confirmed: bool = Field(default=False)
     anonymized_at: datetime | None = Field(default=None)
     is_anonymized: bool = Field(default=False)
 

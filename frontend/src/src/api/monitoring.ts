@@ -50,6 +50,21 @@ export async function getPrivacyMonitoring(): Promise<PrivacyMonitoring> {
   return response.data;
 }
 
+export type StripeClosure = {
+  id: string;
+  account_id: string;
+  created_at: string;
+  next_attempt_at: string | null;
+  waiting_since: string | null;
+  failure_count: number;
+  last_error: string | null;
+};
+
+export async function getStripeClosures(): Promise<StripeClosure[]> {
+  const response = await api.get<StripeClosure[]>("/api/privacy/stripe-closures");
+  return response.data;
+}
+
 export async function getHealthCheck(): Promise<HealthCheck> {
   const response = await api.get<HealthCheck>("/api/health");
   return response.data;

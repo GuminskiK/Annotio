@@ -36,6 +36,8 @@ async def fetch_ranking(
         .where(
             QualityMetric.total_tasks >= settings.MIN_RANKING_TASK_NUMBER,
             QualityMetric.blocked.is_(False),
+            User.deletion_requested_at.is_(None),
+            User.is_anonymized.is_(False),
         )
         .order_by(QualityMetric.rejection_rate.asc())
     )

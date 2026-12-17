@@ -143,7 +143,14 @@ async def patch_user_access(
     return await update_user_access(redis, session, current_user.user_id, access)
 
 @router.delete("/me", response_model=UserRead)
-async def delete_user(session: db_session, redis: redis_client, user: CurrentUser):
+async def delete_user(
+    session: db_session,
+    redis: redis_client,
+    user: CurrentUser,
+    confirm_forfeit: bool = Body(..., embed=True),
+):
+    if not confirm_forfeit:
+        raise ForbiddenException("Confirmation of remaining funds transfer is required")
 
     return await remove_user(redis, session, user.user_id)
 
@@ -152,7 +159,7 @@ async def delete_user_admin(
     session: db_session, redis: redis_client, user_id: UUID, admin: AdminUser
 ):
 
-    return await remove_user(redis, session, user_id)
+    return await remove_user(redis, session, user_id, is_admin=True)
 
 @router.post("/me/avatar")
 async def upload_avatar_route(

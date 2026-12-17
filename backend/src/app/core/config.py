@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     MANUAL_PAYMENT_TEST_MODE: bool = False
     STRIPE_SECRET_KEY: SecretStr = SecretStr("")
     STRIPE_WEBHOOK_SECRET: SecretStr = SecretStr("")
+    STRIPE_CONNECT_WEBHOOK_SECRET: SecretStr = SecretStr("")
     STRIPE_API_VERSION: str = "2026-11-18.endive"
     STRIPE_RECONCILIATION_INTERVAL_SECONDS: int = Field(default=60, gt=0)
 
@@ -148,6 +149,8 @@ class Settings(BaseSettings):
                 raise ValueError("Stripe Connect is currently restricted to test-mode API keys")
             if not self.STRIPE_WEBHOOK_SECRET.get_secret_value():
                 raise ValueError("STRIPE_WEBHOOK_SECRET is required when Stripe Connect is enabled")
+            if not self.STRIPE_CONNECT_WEBHOOK_SECRET.get_secret_value():
+                raise ValueError("STRIPE_CONNECT_WEBHOOK_SECRET is required when Stripe Connect is enabled")
         return self
 
     model_config = SettingsConfigDict(

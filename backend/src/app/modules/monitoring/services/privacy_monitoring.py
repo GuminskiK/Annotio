@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlmodel import func, select
+from sqlalchemy import and_, or_
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
@@ -26,8 +27,15 @@ async def fetch_privacy_monitoring(
         select(func.count())
         .select_from(User)
         .where(
-            User.deletion_requested_at <= account_cutoff,
-            User.is_anonymized.is_(False),
+            or_(
+                col(User.closure_confirmed).is_(True),
+                and_(
+                    col(User.closure_confirmed).is_(False),
+                    col(User.deletion_requested_at) <= account_cutoff,
+                ),
+            ),
+            col(User.is_anonymized).is_(False),
+            col(User.is_superuser).is_(False),
         )
     )
     campaign_count_result = await session.exec(
@@ -35,18 +43,18 @@ async def fetch_privacy_monitoring(
         .select_from(Campaign)
         .where(
             Campaign.status == CampaignStatus.FINISHED,
-            Campaign.completed_at <= task_cutoff,
+            col(Campaign.completed_at) <= task_cutoff,
         )
     )
 
     runs_result = await session.exec(
         select(PrivacyJobRun)
-        .order_by(PrivacyJobRun.started_at.desc())
+        .order_by(col(PrivacyJobRun.started_at).desc())
         .limit(30)
     )
     accesses_result = await session.exec(
         select(AccessLog)
-        .order_by(AccessLog.timestamp.desc())
+        .order_by(col(AccessLog.timestamp).desc())
         .limit(30)
     )
 

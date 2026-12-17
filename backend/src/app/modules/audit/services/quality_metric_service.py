@@ -64,6 +64,15 @@ async def update_quality_metric_for_assignment(
     if assignment.quality_processed_at is not None or assignment.worker_id is None:
         return None
 
+    user_result = await session.exec(
+        select(User).where(User.id == assignment.worker_id).with_for_update()
+    )
+    user = user_result.one_or_none()
+    if user is None:
+        raise ValueError(f"Assignment {assignment.id} references a missing worker")
+    if user.is_anonymized:
+        return None
+
     metric = await update_quality_metric(session, assignment.worker_id, final_status)
     assignment.quality_processed_at = datetime.now(timezone.utc)
     session.add(assignment)

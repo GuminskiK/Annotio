@@ -15,6 +15,10 @@ export const addMyRole = async (
     return response.data;
 };
 
+export const deleteMyAccount = async (): Promise<void> => {
+    await api.delete('/api/users/me', { data: { confirm_forfeit: true } });
+};
+
 
 export const createUser = async (userData: UserCreateData): Promise<any> => {
     const response = await api.post('/api/users', userData, {

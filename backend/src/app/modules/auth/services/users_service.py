@@ -4,7 +4,7 @@ from uuid import UUID
 
 import redis.asyncio as redis
 from fastapi import BackgroundTasks, File, UploadFile
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
@@ -22,6 +22,7 @@ from src.app.core.exceptions import (
 )
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
+from src.app.core.system_account import SYSTEM_EMAIL, SYSTEM_USER_ID, SYSTEM_USERNAME
 from src.app.deps.dbs import db_session
 from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.auth.models.APIKeys import APIKey
@@ -70,6 +71,8 @@ async def create_user(
         user: UserCreate,
         background_tasks: BackgroundTasks
 ):
+    if user.username == SYSTEM_USERNAME or user.email.lower() == SYSTEM_EMAIL:
+        raise ForbiddenException("The system account identity is reserved")
     if await get_user_by_username(session, user.username):
         logger.warning("user_create_failed_username_taken")
         raise UsernameTakenException()
@@ -133,7 +136,12 @@ async def update_user(
     user_update: UserUpdate,
     user_id: UUID
 ) -> User:
-
+    if user_id == SYSTEM_USER_ID:
+        raise ForbiddenException("The system account cannot be modified")
+    if user_update.username == SYSTEM_USERNAME or (
+        user_update.email and user_update.email.lower() == SYSTEM_EMAIL
+    ):
+        raise ForbiddenException("The system account identity is reserved")
 
     user = await get_user_by_id(session, user_id)
     if not user:
@@ -232,6 +240,8 @@ async def change_user_role(
     user_id: UUID, 
     is_superuser: bool,
 ):
+    if user_id == SYSTEM_USER_ID:
+        raise ForbiddenException("The system account cannot be modified")
     user = await get_user_by_id(session, user_id)
     if not user:
         logger.warning("user_change_role_failed_not_found", user_id=user_id)
@@ -261,6 +271,8 @@ async def update_user_access(
     user_id: UUID,
     access_update: UserAccessUpdate,
 ) -> UserRead:
+    if user_id == SYSTEM_USER_ID:
+        raise ForbiddenException("The system account cannot be modified")
     user = await get_user_by_id(session, user_id)
     if not user:
         raise UserNotFoundException()
@@ -316,24 +328,78 @@ async def remove_user(
     redis_client: redis.Redis,
     session: AsyncSession,
     user_id: UUID,
+    is_admin: bool = False,
 ):
-    user = await get_user_by_id(session, user_id)
+    if user_id == SYSTEM_USER_ID:
+        raise ForbiddenException("The system account cannot be deleted")
+    user_result = await session.exec(
+        select(User).where(User.id == user_id).with_for_update()
+    )
+    user = user_result.one_or_none()
     if not user:
         logger.warning("user_remove_failed_not_found", user_id=user_id)
         raise UserNotFoundException()
     if user.is_superuser:
         raise ForbiddenException("Superuser accounts cannot be deleted")
 
+    from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
+    from src.app.modules.campaigns.services.campaign_service import (
+        _campaign_open_assignment_budget,
+        _release_campaign_budget_to,
+    )
+    from src.app.modules.finance.models.PaymentOperation import PaymentOperation, PaymentOperationStatus
+    from src.app.modules.tasks.models.TaskAssignments import OPEN_ASSIGNMENT_STATUSES, TaskAssignment
+
+    campaigns_result = await session.exec(
+        select(Campaign).where(Campaign.requester_id == user_id).with_for_update()
+    )
+    campaigns = list(campaigns_result.all())
+    if is_admin:
+        wallet_result = await session.exec(
+            select(Wallet).where(Wallet.user_id == user_id).with_for_update()
+        )
+        wallet = wallet_result.one_or_none()
+        pending = await session.exec(
+            select(PaymentOperation.id).where(
+                PaymentOperation.user_id == user_id,
+                PaymentOperation.status == PaymentOperationStatus.PENDING,
+            ).limit(1)
+        )
+        open_assignment = await session.exec(
+            select(TaskAssignment.id).where(
+                TaskAssignment.worker_id == user_id,
+                col(TaskAssignment.status).in_(OPEN_ASSIGNMENT_STATUSES),
+            ).limit(1)
+        )
+        if (
+            wallet is None
+            or wallet.available_balance != 0
+            or wallet.locked_balance != 0
+            or pending.first() is not None
+            or open_assignment.first() is not None
+            or any(campaign.status != CampaignStatus.FINISHED for campaign in campaigns)
+        ):
+            raise ForbiddenException("An administrator cannot forfeit or settle a user's funds")
+
     if user.deletion_requested_at is None:
         user.deletion_requested_at = datetime.now(timezone.utc)
+    user.closure_confirmed = True
     user.is_blocked = True
     session.add(user)
+    for campaign in campaigns:
+        if campaign.status == CampaignStatus.ACTIVE:
+            campaign.status = CampaignStatus.PAUSED
+            campaign.pause_requested_at = user.deletion_requested_at
+            campaign.paused_at = user.deletion_requested_at
+            retained = await _campaign_open_assignment_budget(session, campaign.id)
+            await _release_campaign_budget_to(
+                session, campaign, retained, f"Pause closing account campaign {campaign.id}"
+            )
     await session.commit()
     await _revoke_user_access(session, redis_client, user)
 
     logger.info("user_deletion_requested", user_id=str(user.id))
-    user.email = get_plaintext_email(user)
-    return user
+    return _user_read_with_plaintext_email(user)
 
 async def change_account_status(session: db_session, activate_token:str):
 
@@ -536,6 +602,8 @@ async def set_user_blocked(
     user_id: UUID,
     is_blocked: bool,
 ) -> UserRead:
+    if user_id == SYSTEM_USER_ID:
+        raise ForbiddenException("The system account cannot be modified")
     if is_blocked:
         await block_user(session, user_id, redis_client)
     else:

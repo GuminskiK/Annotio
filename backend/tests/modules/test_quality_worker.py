@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlmodel import select
 from src.app.core.exceptions import BadRequestException, TaskNotFoundException
+from src.app.core.system_account import SYSTEM_USER_ID
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.audit.models.QualityMetric import QualityMetric
 from src.app.modules.audit.services.quality_metric_service import (
@@ -15,6 +16,7 @@ from src.app.modules.audit.services.quality_worker import (
     auto_accept_submissions,
     expire_reserved_assignments,
     finalize_rejected_assignments,
+    resolve_system_disputes,
 )
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.Campaigns import (
@@ -23,6 +25,7 @@ from src.app.modules.campaigns.models.Campaigns import (
 )
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.models.Wallet import Wallet
+from src.app.modules.finance.services.system_wallet import get_system_wallet
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -72,6 +75,102 @@ async def create_active_task(
     db_session.add(requester_wallet)
     await db_session.commit()
     return campaign, task
+
+
+@pytest.mark.asyncio
+async def test_system_requester_dispute_pays_worker_and_finishes_campaign(
+    db_session, requester_user, user
+):
+    system_wallet = await get_system_wallet(db_session)
+    system_wallet.locked_balance = Decimal("2.50")
+    campaign, task = await create_active_task(db_session, requester_user)
+    campaign.requester_id = SYSTEM_USER_ID
+    campaign.status = CampaignStatus.PAUSED
+    campaign.locked_budget = Decimal("2.50")
+    task.owner_id = SYSTEM_USER_ID
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=user.id,
+        status=TaskAssignmentStatus.DISPUTED,
+        result_data_json={"answer": "preserved"},
+    )
+    dispute = Dispute(assignment_id=assignment.id, worker_reason="Reason")
+    db_session.add_all([system_wallet, campaign, task, assignment, dispute])
+    await db_session.commit()
+
+    await resolve_system_disputes(db_session)
+    await db_session.refresh(assignment)
+    await db_session.refresh(dispute)
+    await db_session.refresh(system_wallet)
+    worker_wallet = await db_session.get(Wallet, user.id)
+    await db_session.refresh(worker_wallet)
+    assert assignment.status == TaskAssignmentStatus.ACCEPTED
+    assert assignment.result_data_json == {"answer": "preserved"}
+    assert dispute.status == DisputeStatus.RESOLVED_ACCEPTED
+    assert worker_wallet.available_balance == Decimal("2.50")
+    assert system_wallet.locked_balance == Decimal("0")
+
+    from src.app.modules.campaigns.services.campaign_service import advance_campaign_lifecycle
+
+    assert await advance_campaign_lifecycle(db_session, datetime.now(timezone.utc)) == 1
+    await db_session.refresh(campaign)
+    assert campaign.status == CampaignStatus.FINISHED
+    await resolve_system_disputes(db_session)
+    await db_session.refresh(worker_wallet)
+    assert worker_wallet.available_balance == Decimal("2.50")
+
+
+@pytest.mark.asyncio
+async def test_system_worker_dispute_is_resolved_for_requester(db_session, requester_user):
+    await get_system_wallet(db_session)
+    campaign, task = await create_active_task(db_session, requester_user)
+    campaign.status = CampaignStatus.PAUSED
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=None,
+        platform_payout=True,
+        status=TaskAssignmentStatus.DISPUTED,
+        result_data_json={"answer": "preserved"},
+    )
+    dispute = Dispute(assignment_id=assignment.id, worker_reason="Reason")
+    db_session.add_all([campaign, assignment, dispute])
+    await db_session.commit()
+
+    await resolve_system_disputes(db_session)
+    await db_session.refresh(assignment)
+    await db_session.refresh(dispute)
+    assert assignment.status == TaskAssignmentStatus.REJECTED
+    assert assignment.result_data_json == {"answer": "preserved"}
+    assert dispute.status == DisputeStatus.RESOLVED_REJECTED
+
+
+@pytest.mark.asyncio
+async def test_dispute_with_both_system_parties_accepts_answer(db_session, requester_user):
+    system_wallet = await get_system_wallet(db_session)
+    system_wallet.locked_balance = Decimal("2.50")
+    campaign, task = await create_active_task(db_session, requester_user)
+    campaign.requester_id = SYSTEM_USER_ID
+    campaign.status = CampaignStatus.PAUSED
+    campaign.locked_budget = Decimal("2.50")
+    task.owner_id = SYSTEM_USER_ID
+    assignment = TaskAssignment(
+        task_id=task.id,
+        worker_id=None,
+        platform_payout=True,
+        status=TaskAssignmentStatus.DISPUTED,
+        result_data_json={"answer": "preserved"},
+    )
+    dispute = Dispute(assignment_id=assignment.id, worker_reason="Reason")
+    db_session.add_all([system_wallet, campaign, task, assignment, dispute])
+    await db_session.commit()
+    await resolve_system_disputes(db_session)
+    await db_session.refresh(assignment)
+    await db_session.refresh(dispute)
+    await db_session.refresh(system_wallet)
+    assert assignment.status == TaskAssignmentStatus.ACCEPTED
+    assert dispute.status == DisputeStatus.RESOLVED_ACCEPTED
+    assert system_wallet.available_balance == Decimal("2.50")
+    assert system_wallet.locked_balance == 0
 
 
 @pytest.mark.asyncio

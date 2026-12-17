@@ -13,6 +13,12 @@ logger = get_logger(__name__)
 STRIPE_API_URL = "https://api.stripe.com"
 
 
+class StripeAPIError(HTTPException):
+    def __init__(self, code: str | None):
+        super().__init__(status_code=502, detail="The payment provider could not process the request.")
+        self.stripe_code = code
+
+
 async def _stripe_request(
     method: str,
     path: str,
@@ -22,11 +28,14 @@ async def _stripe_request(
     query: list[tuple[str, str]] | None = None,
     idempotency_key: str | None = None,
     api_version: str | None = None,
+    connected_account: str | None = None,
 ) -> dict[str, Any]:
     secret_key = settings.STRIPE_SECRET_KEY.get_secret_value()
     headers = {"Authorization": f"Bearer {secret_key}"}
     if api_version:
         headers["Stripe-Version"] = api_version
+    if connected_account:
+        headers["Stripe-Account"] = connected_account
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     content = None
@@ -58,10 +67,8 @@ async def _stripe_request(
             error_code=stripe_error.get("code"),
             error_type=stripe_error.get("type"),
         )
-        raise HTTPException(
-            status_code=502,
-            detail="The payment provider could not process the request.",
-        ) from error
+        code = stripe_error.get("code")
+        raise StripeAPIError(code if isinstance(code, str) else None) from error
     except httpx.RequestError as error:
         logger.error("stripe_api_unavailable", path=path, error_type=type(error).__name__)
         raise HTTPException(
@@ -70,6 +77,44 @@ async def _stripe_request(
         ) from error
 
     return response.json()
+
+
+async def retrieve_connected_account(account_id: str) -> dict[str, Any]:
+    return await _stripe_request("GET", f"/v2/core/accounts/{account_id}", api_version=settings.STRIPE_API_VERSION)
+
+
+async def close_connected_account(account_id: str, configurations: list[str]) -> dict[str, Any]:
+    return await _stripe_request(
+        "POST",
+        f"/v2/core/accounts/{account_id}/close",
+        payload={"applied_configurations": configurations},
+        api_version=settings.STRIPE_API_VERSION,
+    )
+
+
+async def get_connected_account_payouts(account_id: str) -> list[dict[str, Any]]:
+    payouts: list[dict[str, Any]] = []
+    cursor: str | None = None
+    for _ in range(100):
+        query = [("limit", "100")]
+        if cursor:
+            query.append(("starting_after", cursor))
+        page = await _stripe_request("GET", "/v1/payouts", query=query, connected_account=account_id)
+        data = page.get("data")
+        has_more = page.get("has_more")
+        if not isinstance(data, list) or not isinstance(has_more, bool) or any(
+            not isinstance(item, dict) or not isinstance(item.get("id"), str)
+            or item.get("status") not in {"pending", "in_transit", "paid", "failed", "canceled"}
+            for item in data
+        ):
+            raise ValueError("Invalid Stripe payout list")
+        payouts.extend(data)
+        if not has_more:
+            return payouts
+        if not data or data[-1]["id"] == cursor:
+            raise ValueError("Invalid Stripe payout pagination")
+        cursor = data[-1]["id"]
+    raise ValueError("Stripe payout list exceeds the safety limit")
 
 
 async def create_connected_account(
@@ -232,9 +277,16 @@ async def create_connected_transfer(
     return transfer_id
 
 
-def verify_webhook_event(payload: bytes, signature: str) -> stripe.StripeObject:
+def verify_webhook_event(payload: bytes, signature: str) -> dict[str, Any]:
     return stripe.Webhook.construct_event(
         payload,
         signature,
         settings.STRIPE_WEBHOOK_SECRET.get_secret_value(),
-    )
+    ).to_dict()
+
+
+def verify_connect_webhook_event(payload: bytes, signature: str) -> dict[str, Any]:
+    secret = settings.STRIPE_CONNECT_WEBHOOK_SECRET.get_secret_value()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Stripe Connect webhook is not configured.")
+    return stripe.Webhook.construct_event(payload, signature, secret).to_dict()

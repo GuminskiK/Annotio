@@ -160,6 +160,35 @@ worker's anonymized assignment records. Apply schema changes with
 `alembic upgrade head`; Docker Compose runs migrations before starting the
 backend.
 
+## Account closure and retention
+
+Users must explicitly confirm that remaining wallet balances will pass to the
+platform. The account is blocked and campaigns stop accepting new reservations.
+After pending payments and running exports settle, the privacy worker transfers
+available and locked balances separately, transfers published campaigns to a
+blocked technical account, and removes account identifiers and private drafts.
+Submitted answers and their files remain available under the campaign retention
+policy; future payments for a deleted worker go to the platform wallet.
+Campaign titles and descriptions are replaced with technical values. Open
+disputes involving the technical account are decided for the other party.
+Campaigns transferred to the platform close after their open assignments settle.
+
+The worker retries failed object deletions using a persistent cleanup queue.
+Payment operations stuck pending, exports stuck processing, negative balances,
+or inconsistent locked funds require investigation before closure can finish.
+Administrators can view the platform balance and transfers, but cannot initiate
+a transfer of another user's funds. Existing unconfirmed deletion requests do
+not imply consent to a transfer.
+
+Apply the current Alembic migration before deploying these changes. Downgrade
+is blocked if it would discard platform transfers, pending Stripe account
+references, queued storage deletions, or new account-closure state. Connected
+Stripe accounts are closed separately after payout checks; outstanding problems
+are retried and reported to administrators as described in the finance README.
+This is pseudonymization, not a
+guarantee that personal information is absent from task content, exports,
+external services, backups, or logs.
+
 ## Media annotations
 
 Tasks with the `ANNOTATION` answer type require image, audio, or video media and

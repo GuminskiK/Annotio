@@ -15,6 +15,7 @@ from src.app.core.exceptions import (
     UserNotFoundException,
 )
 from src.app.core.logger import get_logger
+from src.app.core.system_account import SYSTEM_USER_ID
 from src.app.modules.auth.models.Users import Role, User
 from src.app.modules.campaigns.models.CampaignAuditor import (
     CampaignAuditor,
@@ -240,18 +241,20 @@ async def advance_campaign_lifecycle(
         select(Campaign)
         .where(
             Campaign.status.in_(
-                {CampaignStatus.ACTIVE, CampaignStatus.ENDING}
-            )
+                {CampaignStatus.ACTIVE, CampaignStatus.ENDING, CampaignStatus.PAUSED}
+            ),
         )
         .with_for_update()
     )
     finished_count = 0
     for campaign in result.all():
+        if campaign.status == CampaignStatus.PAUSED and campaign.requester_id != SYSTEM_USER_ID:
+            continue
         tasks_result = await session.exec(
             select(Task).where(Task.campaign_id == campaign.id)
         )
         tasks = list(tasks_result.all())
-        if not tasks:
+        if not tasks and campaign.requester_id != SYSTEM_USER_ID:
             continue
 
         task_ids = [task.id for task in tasks]

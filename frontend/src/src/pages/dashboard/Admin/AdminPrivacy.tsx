@@ -2,8 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
   getPrivacyMonitoring,
+  getStripeClosures,
   type PrivacyMonitoring,
+  type StripeClosure,
 } from "@/api/monitoring";
+import {
+  getSystemWallet,
+  getSystemWalletTransfers,
+  type SystemWalletTransfer,
+  type Wallet,
+} from "@/api/finance";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -11,12 +19,44 @@ export default function AdminPrivacy() {
   const [monitoring, setMonitoring] = useState<PrivacyMonitoring | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [systemWallet, setSystemWallet] = useState<Wallet | null>(null);
+  const [walletError, setWalletError] = useState("");
+  const [transfers, setTransfers] = useState<SystemWalletTransfer[]>([]);
+  const [stripeClosures, setStripeClosures] = useState<StripeClosure[]>([]);
+  const [stripeError, setStripeError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
+    setWalletError("");
+    setStripeError("");
     try {
-      setMonitoring(await getPrivacyMonitoring());
+      const [monitoringResult, walletResult, transfersResult, closuresResult] = await Promise.allSettled([
+        getPrivacyMonitoring(),
+        getSystemWallet(),
+        getSystemWalletTransfers(),
+        getStripeClosures(),
+      ]);
+      if (monitoringResult.status === "fulfilled") {
+        setMonitoring(monitoringResult.value);
+      } else {
+        setError("Could not load the retention and anonymization status.");
+      }
+      if (walletResult.status === "fulfilled") {
+        setSystemWallet(walletResult.value);
+      } else {
+        setWalletError("Could not load the system wallet.");
+      }
+      if (transfersResult.status === "fulfilled") {
+        setTransfers(transfersResult.value);
+      } else {
+        setWalletError("Could not load the system wallet or its transfer history.");
+      }
+      if (closuresResult.status === "fulfilled") {
+        setStripeClosures(closuresResult.value);
+      } else {
+        setStripeError("Could not load pending Stripe account closures.");
+      }
     } catch {
       setError("Could not load the retention and anonymization status.");
     } finally {
@@ -44,10 +84,47 @@ export default function AdminPrivacy() {
       </div>
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {walletError && <p role="alert" className="text-sm text-destructive">{walletError}</p>}
+      {stripeError && <p role="alert" className="text-sm text-destructive">{stripeError}</p>}
       {loading && !monitoring ? (
         <p className="text-muted-foreground">Loading status...</p>
       ) : monitoring ? (
         <div className="min-h-0 space-y-5 overflow-y-auto">
+          <Card>
+            <CardHeader><CardTitle>Pending Stripe account closures</CardTitle></CardHeader>
+            <CardContent className="max-h-72 space-y-2 overflow-y-auto text-sm">
+              <p>Find the connected account in Stripe Dashboard to investigate or contact its owner.</p>
+              {stripeClosures.length === 0 ? (
+                <p className="text-muted-foreground">No pending Stripe account closures.</p>
+              ) : stripeClosures.map((closure) => (
+                <div key={closure.id} className="border-b pb-2 last:border-0">
+                  <p className="font-mono">{closure.account_id} · {closure.id}</p>
+                  <p>{closure.last_error ?? "Waiting for first attempt"} · Errors: {closure.failure_count}</p>
+                  <p>Queued: {new Date(closure.created_at).toLocaleString("en-US")} · Next attempt: {closure.next_attempt_at ? new Date(closure.next_attempt_at).toLocaleString("en-US") : "pending"}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          {systemWallet && (
+            <Card>
+              <CardHeader><CardTitle>System wallet</CardTitle></CardHeader>
+              <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+                <p>Available: {systemWallet.available_balance} PLN</p>
+                <p>Locked: {systemWallet.locked_balance} PLN</p>
+              </CardContent>
+              <CardContent className="max-h-48 space-y-2 overflow-y-auto text-sm">
+                <h3 className="font-medium">Account closure transfers</h3>
+                {transfers.length === 0 ? (
+                  <p className="text-muted-foreground">No transfers recorded.</p>
+                ) : transfers.map((transfer) => (
+                  <p key={transfer.id} className="border-b pb-2 last:border-0">
+                    {new Date(transfer.created_at).toLocaleString("en-US")} ·
+                    Available: {transfer.available_amount} PLN · Locked: {transfer.locked_amount} PLN
+                  </p>
+                ))}
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader><CardTitle>Configuration and queue</CardTitle></CardHeader>
             <CardContent className="grid gap-3 text-sm sm:grid-cols-2">

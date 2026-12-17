@@ -6,6 +6,13 @@ export type Wallet = {
   locked_balance: string;
 };
 
+export type SystemWalletTransfer = {
+  id: string;
+  available_amount: string;
+  locked_amount: string;
+  created_at: string;
+};
+
 export type Transaction = {
   id: string;
   wallet_id: string;
@@ -43,6 +50,14 @@ export type StripeConnectStatus = {
 
 export async function getWallet(): Promise<Wallet> {
   return (await api.get<Wallet>("/api/wallet")).data;
+}
+
+export async function getSystemWallet(): Promise<Wallet> {
+  return (await api.get<Wallet>("/api/wallet/system")).data;
+}
+
+export async function getSystemWalletTransfers(): Promise<SystemWalletTransfer[]> {
+  return (await api.get<SystemWalletTransfer[]>("/api/wallet/system/transfers")).data;
 }
 
 export async function getUserTransactions(userId: string): Promise<Transaction[]> {

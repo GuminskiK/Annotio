@@ -53,6 +53,12 @@ async def create_payment_operation(
     provider: str = "manual",
 ) -> PaymentOperation:
     """Create a pending operation requested by the frontend."""
+    user_result = await session.exec(
+        select(User).where(User.id == user_id).with_for_update()
+    )
+    user = user_result.one_or_none()
+    if user is None or user.is_blocked or user.is_anonymized or user.deletion_requested_at is not None:
+        raise BadRequestException("Account is not available for payment operations")
     amount = _validate_amount(amount)
     if not idempotency_key.strip():
         raise BadRequestException("Idempotency key is required")

@@ -2,12 +2,14 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, inspect, or_
-from sqlmodel import select
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.config import settings
 from src.app.core.logger import get_logger
+from src.app.core.system_account import SYSTEM_USER_ID
 from src.app.deps.dbs import db_deps
+from src.app.modules.audit.models.Dispute import Dispute
 from src.app.modules.audit.services.quality_metric_service import (
     block_users_if_rejection_rate_too_high,
     update_quality_metric_for_assignment,
@@ -18,6 +20,7 @@ from src.app.modules.campaigns.services.campaign_service import (
     release_assignment_reserve_if_campaign_stopped,
 )
 from src.app.modules.finance.services.transaction_service import pay_the_worker
+from src.app.modules.finance.services.system_wallet import get_system_wallet
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -63,7 +66,7 @@ async def finalize_rejected_assignments(session: AsyncSession, now: datetime) ->
     result = await session.exec(
         select(TaskAssignment).where(
             TaskAssignment.status == TaskAssignmentStatus.REJECTED_PENDING,
-            TaskAssignment.rejected_at <= appeal_deadline,
+            col(TaskAssignment.rejected_at) <= appeal_deadline,
         ).with_for_update()
     )
     for assignment in result.all():
@@ -152,13 +155,18 @@ async def auto_accept_submissions(session: AsyncSession, now: datetime) -> None:
             )
 
             if task.reward > 0:
-                if assignment.worker_id is None:
+                if assignment.worker_id is None and not assignment.platform_payout:
                     raise ValueError(
                         f"Submitted assignment {assignment.id} has no worker"
                     )
+                if assignment.platform_payout:
+                    await get_system_wallet(session)
+                worker_id = SYSTEM_USER_ID if assignment.platform_payout else assignment.worker_id
+                if worker_id is None:
+                    raise ValueError(f"Submitted assignment {assignment.id} has no payout recipient")
                 await pay_the_worker(
                     session,
-                    assignment.worker_id,
+                    worker_id,
                     task.campaign_id,
                     task.reward,
                     reference_id=assignment.id,
@@ -173,12 +181,49 @@ async def auto_accept_submissions(session: AsyncSession, now: datetime) -> None:
     await session.commit()
 
 
+async def resolve_system_disputes(session: AsyncSession) -> None:
+    from src.app.modules.tasks.services.task_assignment_change_status import (
+        auditor_won_dispute,
+        worker_won_dispute,
+    )
+
+    result = await session.exec(
+        select(TaskAssignment.id)
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+        .join(Dispute, col(Dispute.assignment_id) == col(TaskAssignment.id))
+        .where(
+            TaskAssignment.status == TaskAssignmentStatus.DISPUTED,
+            or_(col(Campaign.requester_id) == SYSTEM_USER_ID, col(TaskAssignment.platform_payout).is_(True)),
+        )
+    )
+    for assignment_id in result.all():
+        locked = await session.exec(
+            select(TaskAssignment, Campaign)
+            .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+            .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+            .where(TaskAssignment.id == assignment_id)
+            .with_for_update()
+        )
+        row = locked.one_or_none()
+        if row is None:
+            continue
+        assignment, campaign = row
+        if assignment.status != TaskAssignmentStatus.DISPUTED:
+            continue
+        if campaign.requester_id == SYSTEM_USER_ID:
+            await worker_won_dispute(session, assignment.id)
+        elif assignment.platform_payout:
+            await auditor_won_dispute(session, assignment.id)
+
+
 async def run_quality_worker_once() -> None:
     now = datetime.now(timezone.utc)
     async with db_deps.AsyncSessionLocal() as session:
         await expire_reserved_assignments(session, now)
         await finalize_rejected_assignments(session, now)
         await auto_accept_submissions(session, now)
+        await resolve_system_disputes(session)
         await advance_campaign_lifecycle(session, now)
         await block_users_if_rejection_rate_too_high(session, db_deps.get_redis())
 

@@ -8,6 +8,7 @@ from src.app.core.exceptions import (
     TaskNotFoundException,
 )
 from src.app.core.logger import get_logger
+from src.app.core.system_account import SYSTEM_USER_ID
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.audit.services.quality_metric_service import (
     update_quality_metric_for_assignment,
@@ -16,6 +17,7 @@ from src.app.modules.campaigns.services.campaign_service import (
     release_assignment_reserve_if_campaign_stopped,
 )
 from src.app.modules.finance.services.transaction_service import pay_the_worker
+from src.app.modules.finance.services.system_wallet import get_system_wallet
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
@@ -112,7 +114,8 @@ async def auditor_won_dispute(
         session=session,
         assignment_id=assignment_id,
         old_status=TaskAssignmentStatus.DISPUTED,
-        new_status=TaskAssignmentStatus.REJECTED
+        new_status=TaskAssignmentStatus.REJECTED,
+        commit=False,
     )
     await release_assignment_reserve_if_campaign_stopped(
         session,
@@ -192,7 +195,9 @@ async def pay_worker_for_task_assignment(
     if not assignment:
         raise TaskAssignmentNotFoundException()
 
-    if assignment.task_id is None or assignment.worker_id is None:
+    if assignment.task_id is None or (
+        assignment.worker_id is None and not assignment.platform_payout
+    ):
         raise TaskNotFoundException()
 
     task = await session.exec(
@@ -206,9 +211,14 @@ async def pay_worker_for_task_assignment(
     amount = Decimal(task.reward)
 
     if amount > 0:
+        if assignment.platform_payout:
+            await get_system_wallet(session)
+        worker_id = SYSTEM_USER_ID if assignment.platform_payout else assignment.worker_id
+        if worker_id is None:
+            raise TaskNotFoundException()
         await pay_the_worker(
             session,
-            assignment.worker_id,
+            worker_id,
             task.campaign_id,
             amount,
             reference_id=assignment.id,
