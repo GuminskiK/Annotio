@@ -18,7 +18,7 @@ from src.app.modules.tasks.models.TaskAssignments import (
 )
 from src.app.modules.tasks.models.Tasks import Task
 
-from backend.src.app.modules.tasks.services.export.export_serialization import (
+from src.app.modules.tasks.services.export.export_serialization import (
     _safe_archive_filename,
     _task_export_data,
 )

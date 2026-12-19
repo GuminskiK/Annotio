@@ -12,11 +12,11 @@ from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_session
 from src.app.deps.users import RequesterIntegrationUser
 from src.app.modules.tasks.models.ExportJob import ExportJobRead
-from backend.src.app.modules.tasks.services.export.export import (
+from src.app.modules.tasks.services.export.export import (
     fetch_campaign_export_bundle,
     fetch_task_export_bundle,
 )
-from backend.src.app.modules.tasks.services.export.export_jobs import (
+from src.app.modules.tasks.services.export.export_jobs import (
     confirm_export_download,
     create_campaign_export_job,
     create_task_export_job,

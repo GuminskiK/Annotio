@@ -53,8 +53,8 @@ async def lifespan(app: FastAPI):
     from src.app.modules.auth.utils.users_utils import get_blind_index
     from src.app.modules.finance.services.reconciliation_worker import reconciliation_worker
     from src.app.modules.monitoring.services.privacy_worker import privacy_worker
-    from backend.src.app.modules.tasks.services.export.export_jobs import export_worker
-    from backend.src.app.modules.tasks.services.upload.file_upload_worker import file_upload_worker
+    from src.app.modules.tasks.services.export.export_jobs import export_worker
+    from src.app.modules.tasks.services.upload.file_upload_worker import file_upload_worker
 
     async with db_deps.AsyncSessionLocal() as session:
         query = select(User).options(selectinload(User.api_keys)) # type: ignore[arg-type]
@@ -130,7 +130,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,     
     title=settings.APP_NAME,
-    root_path="/api")
+)
 
 @app.middleware("http")
 async def apply_security_headers_and_check_origin(request: Request, call_next):

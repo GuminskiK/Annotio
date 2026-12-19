@@ -12,7 +12,7 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
     TaskAssignmentStatus,
 )
-from backend.src.app.modules.tasks.services.task.task_assignment_crud import can_review_assignment
+from src.app.modules.tasks.services.task.task_assignment_crud import can_review_assignment
 
 
 def _active_assignment_expiry(assignment) -> datetime:

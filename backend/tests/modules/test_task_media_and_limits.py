@@ -19,10 +19,10 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task, TaskAnswerType, TaskContentType
-from backend.src.app.modules.tasks.services.upload.file_upload_worker import (
+from src.app.modules.tasks.services.upload.file_upload_worker import (
     cleanup_expired_uploads_once,
 )
-from backend.src.app.modules.tasks.services.upload.upload_cleanup import delete_upload_sessions
+from src.app.modules.tasks.services.upload.upload_cleanup import delete_upload_sessions
 
 
 async def create_campaign(db_session, requester_user: User) -> Campaign:

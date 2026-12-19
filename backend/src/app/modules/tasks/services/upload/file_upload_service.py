@@ -15,18 +15,18 @@ from src.app.core.exceptions import BadRequestException
 from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
 from src.app.modules.tasks.models.FileUpload import FileUploadCreate, FileUploadSession
-from backend.src.app.modules.tasks.services.task.task_definition import _accepted_upload_type
-from backend.src.app.modules.tasks.services.upload.upload_completion import (
+from src.app.modules.tasks.services.task.task_definition import _accepted_upload_type
+from src.app.modules.tasks.services.upload.upload_completion import (
     _find_completed_file,
     _serialize_uploaded_parts,
     complete_file_upload as complete_file_upload,
 )
-from backend.src.app.modules.tasks.services.upload.upload_status import (
+from src.app.modules.tasks.services.upload.upload_status import (
     UPLOAD_ABORTED,
     UPLOAD_COMPLETED,
     UPLOAD_PENDING,
 )
-from backend.src.app.modules.tasks.services.upload.upload_validation import (
+from src.app.modules.tasks.services.upload.upload_validation import (
     _get_task_for_upload,
     _validate_new_target,
 )

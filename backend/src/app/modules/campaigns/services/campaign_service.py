@@ -171,7 +171,7 @@ async def delete_campaign(session: AsyncSession, campaign_id: UUID, requester_id
             "A campaign cannot be deleted while assignments are still open"
         )
 
-    from backend.src.app.modules.tasks.services.task.task_crud import (
+    from src.app.modules.tasks.services.task.task_crud import (
         delete_task_and_preserve_assignment_history,
     )
 

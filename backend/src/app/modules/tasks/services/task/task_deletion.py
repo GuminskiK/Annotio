@@ -13,7 +13,7 @@ from src.app.core.storage import object_storage
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.FileUpload import FileUploadSession
-from backend.src.app.modules.tasks.services.upload.upload_cleanup import delete_upload_sessions
+from src.app.modules.tasks.services.upload.upload_cleanup import delete_upload_sessions
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.TaskAssignments import (
     OPEN_ASSIGNMENT_STATUSES,

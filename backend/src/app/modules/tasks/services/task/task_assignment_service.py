@@ -25,10 +25,10 @@ from src.app.modules.tasks.models.Tasks import (
 )
 from src.app.modules.tasks.models.TaskViews import TaskAssignmentView, TaskResourceView
 
-from backend.src.app.modules.tasks.services.task.assignment_answer_validation import (
+from src.app.modules.tasks.services.task.assignment_answer_validation import (
     _validate_assignment_answer,
 )
-from backend.src.app.modules.tasks.services.task.assignment_reservation import (
+from src.app.modules.tasks.services.task.assignment_reservation import (
     reserve_task as reserve_task,
 )
 

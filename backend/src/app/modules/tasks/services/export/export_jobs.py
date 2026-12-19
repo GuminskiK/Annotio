@@ -11,11 +11,11 @@ from src.app.core.logger import get_logger
 from src.app.core.storage import object_storage
 from src.app.deps.dbs import db_deps
 from src.app.modules.tasks.models.ExportJob import ExportJob
-from backend.src.app.modules.tasks.services.export.export import (
+from src.app.modules.tasks.services.export.export import (
     build_export_manifest,
 )
 
-from backend.src.app.modules.tasks.services.export.export_job_status import (
+from src.app.modules.tasks.services.export.export_job_status import (
     EXPORT_STATUS_QUEUED as EXPORT_STATUS_QUEUED,
     EXPORT_STATUS_PROCESSING as EXPORT_STATUS_PROCESSING,
     EXPORT_STATUS_READY as EXPORT_STATUS_READY,
@@ -23,7 +23,7 @@ from backend.src.app.modules.tasks.services.export.export_job_status import (
     EXPORT_STATUS_FAILED as EXPORT_STATUS_FAILED,
     EXPORT_STATUS_EXPIRED as EXPORT_STATUS_EXPIRED,
 )
-from backend.src.app.modules.tasks.services.export.export_job_requests import (
+from src.app.modules.tasks.services.export.export_job_requests import (
     create_task_export_job as create_task_export_job,
     create_campaign_export_job as create_campaign_export_job,
     list_user_export_jobs as list_user_export_jobs,

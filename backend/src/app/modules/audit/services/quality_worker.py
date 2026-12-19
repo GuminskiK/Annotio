@@ -177,7 +177,7 @@ async def auto_accept_submissions(session: AsyncSession, now: datetime) -> None:
 
 
 async def resolve_system_disputes(session: AsyncSession) -> None:
-    from backend.src.app.modules.tasks.services.task.task_assignment_change_status import (
+    from src.app.modules.tasks.services.task.task_assignment_change_status import (
         auditor_won_dispute,
         worker_won_dispute,
     )

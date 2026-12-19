@@ -25,12 +25,12 @@ from src.app.modules.tasks.models.Tasks import (
     TaskUpdate,
 )
 
-from backend.src.app.modules.tasks.services.task.task_definition import (
+from src.app.modules.tasks.services.task.task_definition import (
     _task_resource_type_matches,
     _validate_task_definition,
 )
-from backend.src.app.modules.tasks.services.task.task_listing import list_tasks as list_tasks
-from backend.src.app.modules.tasks.services.task.task_deletion import (
+from src.app.modules.tasks.services.task.task_listing import list_tasks as list_tasks
+from src.app.modules.tasks.services.task.task_deletion import (
     delete_task_and_preserve_assignment_history as delete_task_and_preserve_assignment_history,
     delete_task as delete_task,
     delete_resource_file_preserving_shared_storage as delete_resource_file_preserving_shared_storage,

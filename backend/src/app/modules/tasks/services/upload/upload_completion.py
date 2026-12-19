@@ -15,11 +15,11 @@ from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentRespon
 from src.app.modules.tasks.models.FileUpload import FileUploadResult, FileUploadSession
 from src.app.modules.tasks.models.ResourceFile import ResourceFile
 from src.app.modules.tasks.models.Tasks import Task
-from backend.src.app.modules.tasks.services.upload.upload_status import (
+from src.app.modules.tasks.services.upload.upload_status import (
     UPLOAD_COMPLETED,
     UPLOAD_PENDING,
 )
-from backend.src.app.modules.tasks.services.upload.upload_validation import _get_task_for_upload
+from src.app.modules.tasks.services.upload.upload_validation import _get_task_for_upload
 
 logger = get_logger(__name__)
 

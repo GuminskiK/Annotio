@@ -31,12 +31,12 @@ from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignmentStatus,
 )
 from src.app.modules.tasks.models.Tasks import Task
-from backend.src.app.modules.tasks.services.task.task_assignment_change_status import (
+from src.app.modules.tasks.services.task.task_assignment_change_status import (
     accept_task_assignment,
     auditor_won_dispute,
     dispute_rejection,
 )
-from backend.src.app.modules.tasks.services.task.task_assignment_service import reserve_task
+from src.app.modules.tasks.services.task.task_assignment_service import reserve_task
 
 
 async def create_active_task(
