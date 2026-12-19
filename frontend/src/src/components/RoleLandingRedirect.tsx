@@ -1,37 +1,32 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { highestViewMode, type ViewMode } from "./viewMode";
 
 function getRoleLandingPath(
   user: ReturnType<typeof useAuth>["user"],
 ): string {
   if (user?.is_superuser) return "/admin/manage_users";
-  const roles = user?.roles?.map((role) => role.toLowerCase()) || [];
-  if (roles.includes("requester")) {
+  const mode = highestViewMode(user);
+  if (mode === "requester") {
     return "/campaigns/mine";
   }
-  if (roles.includes("auditor")) return "/auditor/reviews";
+  if (mode === "auditor") return "/auditor/reviews";
   return "/tasks";
 }
 
 export default function RoleLandingRedirect() {
   const navigate = useNavigate();
   const { user, isLoading } = useAuth();
+  const { selectViewMode } = useOutletContext<{ selectViewMode: (mode: ViewMode) => void }>();
   const target = getRoleLandingPath(user);
+  const mode = highestViewMode(user);
 
   useEffect(() => {
     if (isLoading) return;
-    const mode =
-      target === "/campaigns/mine"
-        ? "requester"
-        : target === "/auditor/reviews"
-          ? "auditor"
-          : target === "/tasks"
-            ? "worker"
-            : null;
-    if (mode) sessionStorage.setItem("annotio-view-mode", mode);
+    selectViewMode(mode);
     navigate(target, { replace: true });
-  }, [isLoading, navigate, target]);
+  }, [isLoading, mode, navigate, selectViewMode, target]);
 
   return <main className="p-8 text-center text-muted-foreground">Loading...</main>;
 }

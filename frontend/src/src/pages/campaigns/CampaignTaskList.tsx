@@ -5,6 +5,7 @@ import type { Task } from "@/api/tasks";
 import { TaskTitleCell, TaskTypeCells } from "@/components/custom/TaskTableCells";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 type Props = {
   campaign: Campaign;
@@ -31,20 +32,33 @@ export function CampaignTaskList({ campaign, tasks, isOwner, isEditable, exportN
                 Add task
               </Button>
             )}
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={exportNewOnly}
-                onChange={(event) => setExportNewOnly(event.target.checked)}
-              />
-              Only new
-            </label>
-            <Button variant="outline" onClick={() => void handleCampaignExport()}>
-              Download JSON
-            </Button>
-            <Button onClick={() => void handleCampaignZipExport()} disabled={zipExportPending}>
-              {zipExportPending ? "Preparing..." : "Prepare full ZIP"}
-            </Button>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="outline">Export results</Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Export results</DialogTitle>
+                  <DialogDescription>Choose which results to export and select a format.</DialogDescription>
+                </DialogHeader>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={exportNewOnly}
+                    onChange={(event) => setExportNewOnly(event.target.checked)}
+                  />
+                  Only new
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => void handleCampaignExport()}>
+                    Download JSON
+                  </Button>
+                  <Button onClick={() => void handleCampaignZipExport()} disabled={zipExportPending}>
+                    {zipExportPending ? "Preparing..." : "Prepare full ZIP"}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
         )}
       </div>

@@ -30,6 +30,7 @@ export type AuditorReviewQueueItem = {
   campaign_title: string;
   instruction: string;
   submitted_at: string | null;
+  auto_accept_at: string | null;
 };
 
 export async function getMyAssignments(): Promise<AssignmentHistory[]> {

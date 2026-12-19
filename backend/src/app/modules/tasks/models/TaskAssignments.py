@@ -118,3 +118,4 @@ class AuditorReviewQueueItem(SQLModel):
     campaign_title: str
     instruction: str
     submitted_at: datetime | None
+    auto_accept_at: datetime | None

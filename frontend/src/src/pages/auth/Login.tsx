@@ -81,11 +81,6 @@ export default function Login() {
           <CardTitle>
             <div className="text-2xl font-bold text-center mb-2">Annotio</div>
           </CardTitle>
-          {step === 2 && (
-            <CardDescription className="text-center mt-2">
-              Enter the code from your authenticator app.
-            </CardDescription>
-          )}
         </CardHeader>
         <CardContent>
           <form onSubmit={handleLogin}>

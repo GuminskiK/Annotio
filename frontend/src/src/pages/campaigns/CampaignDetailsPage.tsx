@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { Pencil } from "lucide-react";
 import {
   activateCampaign,
   deleteCampaign,
@@ -24,6 +25,9 @@ import {
 } from "@/api/tasks";
 import { downloadJson } from "@/lib/downloadJson";
 import { useAuth } from "@/context/AuthContext";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { CampaignAuditors } from "./CampaignAuditors";
 import { CampaignActions } from "./CampaignActions";
 import { CampaignDetailsEditForm } from "./CampaignDetailsEditForm";
@@ -45,14 +49,12 @@ export default function CampaignDetailsPage() {
   const [pausePending, setPausePending] = useState(false);
   const [resumePending, setResumePending] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
-  const [editPending, setEditPending] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [delayOpen, setDelayOpen] = useState(false);
+  const [delayPending, setDelayPending] = useState(false);
+  const [delayHours, setDelayHours] = useState("");
   const [exportNewOnly, setExportNewOnly] = useState(false);
   const [zipExportPending, setZipExportPending] = useState(false);
-  const [editForm, setEditForm] = useState({
-    title: "",
-    description: "",
-    auto_accept_delay_hours: "48",
-  });
   const isOwner = campaign?.requester_id === user?.id;
   const isEditable = campaign?.status === "draft" || campaign?.status === "paused";
 
@@ -64,11 +66,6 @@ export default function CampaignDetailsPage() {
     ])
       .then(([campaignData, taskPage]) => {
         setCampaign(campaignData);
-        setEditForm({
-          title: campaignData.title,
-          description: campaignData.description,
-          auto_accept_delay_hours: String(campaignData.auto_accept_delay_hours),
-        });
         setTasks(taskPage.items);
       })
       .catch(() => setError("Could not load campaign details."))
@@ -125,6 +122,7 @@ export default function CampaignDetailsPage() {
     setPublishPending(true);
     try {
       setCampaign(await activateCampaign(campaignId));
+      setStatusOpen(false);
       toast.success("The campaign has been published.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not publish the campaign.");
@@ -144,6 +142,7 @@ export default function CampaignDetailsPage() {
     try {
       const updated = await pauseCampaign(campaignId);
       setCampaign(updated);
+      setStatusOpen(false);
       toast.success("New reservations are stopped; existing assignments can finish.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not pause the campaign.");
@@ -163,6 +162,7 @@ export default function CampaignDetailsPage() {
     try {
       const updated = await endCampaign(campaignId);
       setCampaign(updated);
+      setStatusOpen(false);
       toast.success(
         updated.status === "finished"
           ? "The campaign has ended."
@@ -180,6 +180,7 @@ export default function CampaignDetailsPage() {
     setResumePending(true);
     try {
       setCampaign(await resumeCampaign(campaignId));
+      setStatusOpen(false);
       toast.success("The campaign has been resumed.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not resume the campaign.");
@@ -188,22 +189,32 @@ export default function CampaignDetailsPage() {
     }
   };
 
-  const handleCampaignUpdate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!campaignId) return;
-    setEditPending(true);
+  const handleCampaignUpdate = async (field: "title" | "description", value: string) => {
+    if (!campaignId) return false;
     try {
-      const update = {
-        title: editForm.title,
-        description: editForm.description,
-        auto_accept_delay_hours: Number(editForm.auto_accept_delay_hours),
-      };
-      setCampaign(await updateCampaign(campaignId, update));
+      setCampaign(await updateCampaign(campaignId, { [field]: value }));
       toast.success("Campaign details updated.");
+      return true;
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not update the campaign.");
+      return false;
+    }
+  };
+
+  const handleDelayUpdate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!campaignId) return;
+    setDelayPending(true);
+    try {
+      setCampaign(await updateCampaign(campaignId, {
+        auto_accept_delay_hours: Number(delayHours),
+      }));
+      setDelayOpen(false);
+      toast.success("Auto-approve delay updated.");
+    } catch (requestError: any) {
+      toast.error(requestError.response?.data?.detail || "Could not update the auto-approve delay.");
     } finally {
-      setEditPending(false);
+      setDelayPending(false);
     }
   };
 
@@ -264,20 +275,60 @@ export default function CampaignDetailsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <CampaignSummary campaign={campaign} />
+      <CampaignSummary
+        campaign={campaign}
+        titleEditor={isOwner && isEditable && (
+          <CampaignDetailsEditForm field="title" value={campaign.title} onSave={handleCampaignUpdate} />
+        )}
+        descriptionEditor={isOwner && isEditable && (
+          <CampaignDetailsEditForm field="description" value={campaign.description} onSave={handleCampaignUpdate} />
+        )}
+        statusEditor={isOwner && (campaign.status === "draft" || campaign.status === "active" || campaign.status === "paused") && (
+          <CampaignActions {...{
+            campaign, tasks, publishPending, pausePending, resumePending, deletePending,
+            handlePublish, handlePause, handleResume, handleEndCampaign, handleDeleteCampaign,
+          }} open={statusOpen} onOpenChange={setStatusOpen} />
+        )}
+        delayEditor={isOwner && isEditable && (
+          <Dialog open={delayOpen} onOpenChange={(open) => {
+            if (open) setDelayHours(String(campaign.auto_accept_delay_hours));
+            setDelayOpen(open);
+          }}>
+            <DialogTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-xs" aria-label="Edit auto-approve delay">
+                <Pencil />
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Auto-approve delay</DialogTitle>
+                <DialogDescription>
+                  Auditors can approve or reject earlier. The maximum is {campaign.max_auto_accept_delay_hours} hours.
+                </DialogDescription>
+              </DialogHeader>
+              <form className="space-y-4" onSubmit={(event) => void handleDelayUpdate(event)}>
+                <label className="block space-y-1 text-sm">
+                  <span>Delay (hours)</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={campaign.max_auto_accept_delay_hours}
+                    step={1}
+                    required
+                    value={delayHours}
+                    onChange={(event) => setDelayHours(event.target.value)}
+                  />
+                </label>
+                <Button type="submit" disabled={delayPending}>
+                  {delayPending ? "Saving..." : "Save delay"}
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
+      />
 
       <p className="break-all rounded-full bg-muted px-3 py-1 text-sm capitalize"><span className="text-muted-foreground">ID:</span> {campaign.id}</p>
-
-      {isOwner && (
-        <CampaignActions {...{
-          campaign, tasks, publishPending, pausePending, resumePending, deletePending,
-          handlePublish, handlePause, handleResume, handleEndCampaign, handleDeleteCampaign,
-        }} />
-      )}
-
-      {isOwner && isEditable && (
-        <CampaignDetailsEditForm {...{ campaign, editForm, setEditForm, editPending, handleCampaignUpdate }} />
-      )}
 
       {isOwner && (
         <CampaignAuditors {...{ campaign, auditors, auditorUsername, setAuditorUsername, invitePending, handleInviteAuditor, handleRemoveAuditor }} />

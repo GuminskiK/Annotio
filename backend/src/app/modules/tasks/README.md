@@ -142,6 +142,9 @@ The default delay is 48 hours and the configurable maximum
 (`MAX_AUTO_ACCEPT_DELAY_HOURS`) defaults to 168 hours. Changing the delay while
 paused also affects already-submitted assignments, using their original
 submission time.
+The auditor review queue includes `auto_accept_at`, calculated from the
+submission time and the campaign's current delay. It is null if the submission
+time is missing; the quality worker may process an eligible submission later.
 
 A paused campaign can be resumed after rechecking its tasks and pending uploads,
 and after locking funds for outstanding requirements and open assignments. In

@@ -1,6 +1,8 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
+
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.tasks.models.TaskAssignments import (
     TaskAssignment,
@@ -54,9 +56,16 @@ async def test_requester_invites_auditor_and_auditor_reviews_campaign_task(
         task_id=UUID(task_id),
         worker_id=requester_user.id,
         status=TaskAssignmentStatus.SUBMITTED,
+        submitted_at=datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc),
         result_data_json={"answer": "submitted answer"},
     )
+    missing_submission_time = TaskAssignment(
+        task_id=UUID(task_id),
+        worker_id=requester_user.id,
+        status=TaskAssignmentStatus.SUBMITTED,
+    )
     db_session.add(assignment)
+    db_session.add(missing_submission_time)
     await db_session.commit()
     await db_session.refresh(assignment)
 
@@ -89,8 +98,26 @@ async def test_requester_invites_auditor_and_auditor_reviews_campaign_task(
 
     queue_response = auditor_client.get("/task_assignments/review-queue")
     assert queue_response.status_code == 200
-    assert queue_response.json()[0]["assignment_id"] == str(assignment.id)
-    assert queue_response.json()[0]["campaign_title"] == "Audited campaign"
+    queue = {item["assignment_id"]: item for item in queue_response.json()}
+    item = queue[str(assignment.id)]
+    assert item["campaign_title"] == "Audited campaign"
+    assert datetime.fromisoformat(item["submitted_at"].replace("Z", "+00:00")) == datetime(
+        2026, 1, 1, 12, 0, tzinfo=timezone.utc
+    )
+    assert datetime.fromisoformat(item["auto_accept_at"].replace("Z", "+00:00")) == datetime(
+        2026, 1, 3, 12, 0, tzinfo=timezone.utc
+    )
+    assert queue[str(missing_submission_time.id)]["auto_accept_at"] is None
+    update_response = requester_client.patch(
+        f"/campaigns/{campaign_id}",
+        json={"auto_accept_delay_hours": 1},
+    )
+    assert update_response.status_code == 200
+    updated_queue = auditor_client.get("/task_assignments/review-queue").json()
+    updated_item = next(item for item in updated_queue if item["assignment_id"] == str(assignment.id))
+    assert datetime.fromisoformat(updated_item["auto_accept_at"].replace("Z", "+00:00")) == datetime(
+        2026, 1, 1, 13, 0, tzinfo=timezone.utc
+    )
 
     view_response = auditor_client.get(f"/task_assignments/{assignment.id}/view")
     assert view_response.status_code == 200

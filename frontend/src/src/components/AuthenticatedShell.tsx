@@ -1,42 +1,33 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Bell, ListTodo, LogOut, ShieldAlert, User, BriefcaseBusiness, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { getUnreadNotificationCount } from "@/api/notifications";
-
-type ViewMode = "worker" | "auditor" | "requester";
+import { availableViewModes, highestViewMode, type ViewMode } from "./viewMode";
 
 export default function AuthenticatedShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const { logout, user } = useAuth();
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const businessRoles = useMemo(
-    () => user?.roles?.map((role) => role.toLowerCase()) || ["worker"],
-    [user?.roles],
-  );
   const isAdmin = user?.is_superuser === true;
-  const availableModes = useMemo<ViewMode[]>(() => {
-    if (isAdmin) return ["worker", "auditor", "requester"];
-    const modes: ViewMode[] = [];
-    if (businessRoles.includes("worker")) modes.push("worker");
-    if (businessRoles.includes("auditor")) modes.push("auditor");
-    if (businessRoles.includes("requester")) {
-      modes.push("requester");
-    }
-    return modes.length > 0 ? modes : ["worker"];
-  }, [businessRoles, isAdmin]);
+  const availableModes = useMemo(() => availableViewModes(user), [user]);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const stored = sessionStorage.getItem("annotio-view-mode") as ViewMode | null;
-    return stored && availableModes.includes(stored) ? stored : availableModes[0];
+    return stored && availableModes.includes(stored) ? stored : highestViewMode(user);
   });
 
   useEffect(() => {
     if (!availableModes.includes(viewMode)) {
-      setViewMode(availableModes[0]);
+      setViewMode(highestViewMode(user));
     }
-  }, [availableModes, viewMode]);
+  }, [availableModes, user, viewMode]);
+
+  const selectViewMode = useCallback((mode: ViewMode) => {
+    setViewMode(mode);
+    sessionStorage.setItem("annotio-view-mode", mode);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -51,8 +42,7 @@ export default function AuthenticatedShell() {
   }, [user, location.pathname]);
 
   const changeView = (mode: ViewMode) => {
-    setViewMode(mode);
-    sessionStorage.setItem("annotio-view-mode", mode);
+    selectViewMode(mode);
     navigate(mode === "requester" ? "/campaigns/mine" : mode === "auditor" ? "/auditor/reviews" : "/tasks");
   };
 
@@ -74,8 +64,8 @@ export default function AuthenticatedShell() {
               {availableModes.map((mode) => <option key={mode} value={mode}>{mode === "worker" ? "Worker" : mode === "auditor" ? "Auditor" : "Requester"}</option>)}
             </select>
             {viewMode === "worker" && <Button variant={onTasks ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/tasks")}><ListTodo className="mr-2 h-4 w-4" />Tasks</Button>}
-            {viewMode !== "requester" && <Button variant={location.pathname === "/assignments" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/assignments")}><ListTodo className="mr-2 h-4 w-4" />Assignments</Button>}
             {viewMode === "auditor" && <Button variant={location.pathname === "/auditor/reviews" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/auditor/reviews")}><ListTodo className="mr-2 h-4 w-4" />Reviews</Button>}
+            {(viewMode !== "requester") && (viewMode !== "auditor") && <Button variant={location.pathname === "/assignments" ? "secondary" : "ghost"} size="sm" onClick={() => navigate("/assignments")}><ListTodo className="mr-2 h-4 w-4" />Assignments</Button>}
             {viewMode === "requester" && <>
               <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns/mine")}><BriefcaseBusiness className="mr-2 h-4 w-4" />My campaigns</Button>
               <Button variant="ghost" size="sm" onClick={() => navigate("/my-tasks")}><ListTodo className="mr-2 h-4 w-4" />My tasks</Button>
@@ -106,7 +96,7 @@ export default function AuthenticatedShell() {
           </div>
         </div>
       </header>
-      <Outlet />
+      <Outlet context={{ selectViewMode }} />
     </div>
   );
 }

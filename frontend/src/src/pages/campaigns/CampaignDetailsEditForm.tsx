@@ -1,74 +1,62 @@
-import type { Dispatch, FormEvent, SetStateAction } from "react";
-import type { Campaign } from "@/api/campaigns";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-type EditForm = { title: string; description: string; auto_accept_delay_hours: string };
 type Props = {
-  campaign: Campaign;
-  editForm: EditForm;
-  setEditForm: Dispatch<SetStateAction<EditForm>>;
-  editPending: boolean;
-  handleCampaignUpdate: (event: FormEvent<HTMLFormElement>) => void;
+  field: "title" | "description";
+  value: string;
+  onSave: (field: "title" | "description", value: string) => Promise<boolean>;
 };
 
-export function CampaignDetailsEditForm({ campaign, editForm, setEditForm, editPending, handleCampaignUpdate }: Props) {
+export function CampaignDetailsEditForm({ field, value, onSave }: Props) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [pending, setPending] = useState(false);
+  const label = field === "title" ? "Title" : "Description";
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPending(true);
+    try {
+      if (await onSave(field, draft)) setOpen(false);
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
-    <Card>
-      <CardHeader><CardTitle className="text-lg">Campaign details</CardTitle></CardHeader>
-      <CardContent>
-        <form
-          className="space-y-3"
-          onSubmit={(event) => void handleCampaignUpdate(event)}
-        >
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (nextOpen) setDraft(value);
+      setOpen(nextOpen);
+    }}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label={`Edit campaign ${field}`}>
+          <Pencil />
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit campaign {field}</DialogTitle>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
           <label className="block space-y-1 text-sm">
-            <span>Title</span>
-            <Input
-              required
-              value={editForm.title}
-              onChange={(event) =>
-                setEditForm((current) => ({ ...current, title: event.target.value }))
-              }
-            />
+            {field === "title" ? (
+              <Input required value={draft} onChange={(event) => setDraft(event.target.value)} />
+            ) : (
+              <textarea
+                required
+                className="min-h-24 w-full rounded-md border bg-background px-3 py-2"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            )}
           </label>
-          <label className="block space-y-1 text-sm">
-            <span>Description</span>
-            <textarea
-              required
-              className="min-h-24 w-full rounded-md border bg-background px-3 py-2"
-              value={editForm.description}
-              onChange={(event) =>
-                setEditForm((current) => ({ ...current, description: event.target.value }))
-              }
-            />
-          </label>
-          <label className="block space-y-1 text-sm">
-            <span>Auto-approve delay (hours)</span>
-            <Input
-              type="number"
-              min={0}
-              max={campaign.max_auto_accept_delay_hours}
-              step={1}
-              required
-              value={editForm.auto_accept_delay_hours}
-              onChange={(event) =>
-                setEditForm((current) => ({
-                  ...current,
-                  auto_accept_delay_hours: event.target.value,
-                }))
-              }
-            />
-            <span className="text-xs text-muted-foreground">
-              Auditors can approve or reject earlier. The maximum is{" "}
-              {campaign.max_auto_accept_delay_hours} hours.
-            </span>
-          </label>
-          <Button type="submit" disabled={editPending}>
-            {editPending ? "Saving..." : "Save campaign"}
-          </Button>
+          <Button type="submit" disabled={pending}>{pending ? "Saving..." : "Save"}</Button>
         </form>
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   );
 }

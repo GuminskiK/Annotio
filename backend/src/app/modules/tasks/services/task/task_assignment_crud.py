@@ -1,3 +1,4 @@
+from datetime import timedelta, timezone
 from uuid import UUID
 
 from sqlmodel import col, select
@@ -116,17 +117,27 @@ async def fetch_auditor_review_queue(
         .where(TaskAssignment.status == TaskAssignmentStatus.SUBMITTED)
         .order_by(col(TaskAssignment.submitted_at).asc())
     )
-    return [
-        AuditorReviewQueueItem(
-            assignment_id=assignment.id,
-            task_id=task.id,
-            campaign_id=campaign.id,
-            campaign_title=campaign.title,
-            instruction=str(task.data_json.get("instruction", "")),
-            submitted_at=assignment.submitted_at,
+    items = []
+    for assignment, task, campaign in result.all():
+        submitted_at = assignment.submitted_at
+        if submitted_at is not None and submitted_at.tzinfo is None:
+            submitted_at = submitted_at.replace(tzinfo=timezone.utc)
+        items.append(
+            AuditorReviewQueueItem(
+                assignment_id=assignment.id,
+                task_id=task.id,
+                campaign_id=campaign.id,
+                campaign_title=campaign.title,
+                instruction=str(task.data_json.get("instruction", "")),
+                submitted_at=submitted_at,
+                auto_accept_at=(
+                    submitted_at + timedelta(hours=campaign.auto_accept_delay_hours)
+                    if submitted_at is not None
+                    else None
+                ),
+            )
         )
-        for assignment, task, campaign in result.all()
-    ]
+    return items
 
 
 async def can_review_assignment(

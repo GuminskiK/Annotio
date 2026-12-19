@@ -1,19 +1,36 @@
 import type { Campaign } from "@/api/campaigns";
+import type { ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-export function CampaignSummary({ campaign }: { campaign: Campaign }) {
+export function CampaignSummary({ campaign, titleEditor, descriptionEditor, statusEditor, delayEditor }: {
+  campaign: Campaign;
+  titleEditor?: ReactNode;
+  descriptionEditor?: ReactNode;
+  statusEditor?: ReactNode;
+  delayEditor?: ReactNode;
+}) {
   return (
     <Card>
-      <CardHeader className="flex-row items-start gap-4">
-        <div>
-          <CardTitle className="text-3xl">{campaign.title}</CardTitle>
-          <p className="mt-2 text-sm text-muted-foreground">{campaign.description}</p>
+      <CardHeader>
+        <div className="min-w-0">
+          <div className="grid grid-cols-[minmax(2rem,1fr)_minmax(0,auto)_minmax(2rem,1fr)] items-center">
+            <CardTitle className="col-start-2 min-w-0 break-words text-center text-3xl">{campaign.title}</CardTitle>
+            <span className="col-start-3 ml-2 justify-self-start">{titleEditor}</span>
+          </div>
+          <div className="mt-2 grid grid-cols-[minmax(2rem,1fr)_minmax(0,auto)_minmax(2rem,1fr)] items-center">
+            <p className="col-start-2 min-w-0 break-words text-center text-sm text-muted-foreground">{campaign.description}</p>
+            <span className="col-start-3 ml-2 justify-self-start">{descriptionEditor}</span>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm sm:grid-cols-3 items-center">
-        <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Status: {campaign.status}</span>
-        <span className="rounded-full bg-muted px-3 py-1 text-sm">
-          Auto-approve after: {campaign.auto_accept_delay_hours} hours
+        <span className="flex items-center justify-between gap-2 rounded-full bg-muted px-3 py-1 text-sm">
+          <span>Status: <span className="capitalize">{campaign.status}</span></span>
+          {statusEditor}
+        </span>
+        <span className="flex items-center justify-between gap-2 rounded-full bg-muted px-3 py-1 text-sm">
+          <span>Auto-approve after: {campaign.auto_accept_delay_hours} hours</span>
+          {delayEditor}
         </span>
         <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">Locked budget: {campaign.locked_budget ?? "—"}</span>
         {campaign.status === "paused" && campaign.paused_at && (

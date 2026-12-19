@@ -59,7 +59,7 @@ export default function CampaignWizard() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-2xl">
         <CardHeader>
-          <CardTitle>Campaign wizard</CardTitle>
+          <CardTitle className = "text-2xl">Campaign wizard</CardTitle>
           <CardDescription>
             Enter the basic details, then add tasks. The budget will be calculated from the
             rewards and required submissions when the campaign is published.
