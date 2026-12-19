@@ -65,14 +65,18 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
+    const invalid2FACode =
+      error.response?.status === 401 &&
+      error.response?.data?.detail === 'Invalid 2FA code' &&
+      /\/api\/2fa\/(enable|disable)$/.test(error.config?.url ?? '');
     if (
-      error.response?.status === 401 ||
+      (error.response?.status === 401 && !invalid2FACode) ||
       (error.response?.status === 403 &&
         error.response?.data?.detail === 'CSRF token missing or invalid')
     ) {
       resetCsrfToken();
     }
-    if (error.response && error.response.status === 401) {
+    if (error.response && error.response.status === 401 && !invalid2FACode) {
       // Zamiast window.location.href, wysyłamy sygnał do aplikacji
       window.dispatchEvent(new Event('auth:unauthorized'));
     }

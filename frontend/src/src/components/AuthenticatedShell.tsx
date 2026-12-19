@@ -64,8 +64,8 @@ export default function AuthenticatedShell() {
   const onTasks = location.pathname.startsWith("/tasks");
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
+    <div className={location.pathname.startsWith("/profile") ? "flex h-dvh flex-col bg-background" : "min-h-screen bg-background"}>
+      <header className="sticky top-0 z-30 shrink-0 border-b bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <button className="text-xl font-bold tracking-tight" onClick={() => navigate("/home")}>Annotio</button>
           <div className="flex items-center gap-2">

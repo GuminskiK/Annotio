@@ -40,7 +40,7 @@ export default function ProfileSettings() {
             You can add the auditor or requester role. Adding requester also adds auditor; these roles do not remove worker.
           </p>
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 self-center">
           {([
             ["auditor", "Add auditor role"],
             ["requester", "Add requester role"],

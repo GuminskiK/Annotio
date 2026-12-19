@@ -44,7 +44,7 @@ export default function Profile() {
     };
 
     return(
-        <div className="w-full max-w-7xl mx-auto h-screen flex justify-center items-center gap-8 p-8 box-border">
+        <div className="w-full max-w-7xl mx-auto min-h-0 flex-1 flex justify-center items-center gap-8 p-8 box-border">
             
             {/* LEWY PANEL - SZTYWNA SZEROKOŚĆ (np. 300px) */}
             {/* shrink-0 zapobiega zgniataniu panelu przez sąsiednie elementy */}
@@ -115,8 +115,8 @@ export default function Profile() {
                 </Card>
             </div>
             
-            <div className="flex-1 min-w-0 flex flex-col gap-6 h-full py-10">
-                <Card className="flex flex-col h-full p-6 overflow-hidden">
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-6 h-full py-10">
+                <Card className="flex flex-col h-full p-6 overflow-y-auto">
                     <Outlet />
                 </Card> 
             </div>

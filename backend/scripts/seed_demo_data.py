@@ -258,26 +258,21 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
         "content_type": TaskContentType.QUESTIONNAIRE,
         "options": [],
         "media_kind": "image",
-        "media_prefix": "questionnaire-photo",
+        "media_prefix": "image",
         "data_json": {
             "questions": [
                 {
-                    "id": "description",
-                    "prompt": "Opisz krótko, co przedstawia zdjęcie.",
-                    "answer_type": "text",
-                },
-                {
-                    "id": "mood",
-                    "prompt": "Jaki nastrój najlepiej pasuje do zdjęcia?",
+                    "id": "horse-count",
+                    "prompt": "Ile koni widzisz na zdjęciu?",
                     "answer_type": "single_choice",
-                    "options": ["Spokojny", "Energetyczny", "Neutralny"],
+                    "options": ["2", "3", "4"],
                 },
             ],
         },
     },
     {
         "name": "image",
-        "instruction": "Opisz najważniejsze elementy widoczne na zdjęciu.",
+        "instruction": "Opisz krótko, co przedstawia zdjęcie.",
         "reward": Decimal("1.00"),
         "answer_type": TaskAnswerType.TEXT,
         "options": [],
@@ -287,64 +282,60 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
     },
     {
         "name": "audio",
-        "instruction": "Opisz krótko, jakie dźwięki słyszysz w nagraniu.",
+        "instruction": "Opisz krótko, jakie dźwięki słychać w nagraniu.",
         "reward": Decimal("1.00"),
         "answer_type": TaskAnswerType.TEXT,
         "options": [],
         "content_type": TaskContentType.AUDIO,
         "media_kind": "audio",
-        "media_prefix": "audio",
+        "media_prefix": "sound",
     },
     {
         "name": "video",
-        "instruction": "Opisz najważniejsze zdarzenie widoczne na filmie.",
+        "instruction": "Opisz krótko, co dzieje się na filmie.",
         "reward": Decimal("1.00"),
         "answer_type": TaskAnswerType.TEXT,
         "options": [],
         "content_type": TaskContentType.VIDEO,
         "media_kind": "video",
-        "media_prefix": "video",
+        "media_prefix": "samochod",
     },
     {
         "name": "annotation-image",
-        "instruction": "Zaznacz obiekty widoczne na zdjęciu.",
+        "instruction": "Zaznacz wszystkie konie widoczne na zdjęciu.",
         "reward": Decimal("1.00"),
         "answer_type": TaskAnswerType.ANNOTATION,
         "options": [],
         "content_type": TaskContentType.IMAGE,
         "media_kind": "image",
-        "media_prefix": "annotation-image",
+        "media_prefix": "image",
         "data_json": {
-            "instruction": "Zaznacz obiekty widoczne na zdjęciu.",
-            "annotation_labels": ["Osoba", "Obiekt", "Tło"],
+            "instruction": "Zaznacz wszystkie konie widoczne na zdjęciu.",
+            "annotation_labels": ["Koń"],
         },
     },
     {
         "name": "annotation-audio",
-        "instruction": "Oznacz zakresy zawierające mowę, muzykę lub ciszę.",
+        "instruction": "Zapisz słowa, które słyszysz w nagraniu.",
         "reward": Decimal("1.00"),
-        "answer_type": TaskAnswerType.ANNOTATION,
+        "answer_type": TaskAnswerType.TEXT,
         "options": [],
         "content_type": TaskContentType.AUDIO,
         "media_kind": "audio",
-        "media_prefix": "annotation-audio",
-        "data_json": {
-            "instruction": "Oznacz zakresy zawierające mowę, muzykę lub ciszę.",
-            "annotation_labels": ["Mowa", "Muzyka", "Cisza"],
-        },
+        "media_prefix": "sound",
     },
     {
         "name": "annotation-video",
-        "instruction": "Zaznacz najważniejsze obiekty i zdarzenia na filmie.",
+        "instruction": "Zaznacz samochód widoczny na filmie.",
         "reward": Decimal("1.00"),
         "answer_type": TaskAnswerType.ANNOTATION,
         "options": [],
         "content_type": TaskContentType.VIDEO,
         "media_kind": "video",
-        "media_prefix": "annotation-video",
+        "media_prefix": "samochod",
         "data_json": {
-            "instruction": "Zaznacz najważniejsze obiekty i zdarzenia na filmie.",
-            "annotation_labels": ["Osoba", "Pojazd", "Zdarzenie"],
+            "instruction": "Zaznacz samochód widoczny na filmie.",
+            "annotation_labels": ["Samochód"],
         },
     },
 )
@@ -388,6 +379,8 @@ async def _ensure_task(
     else:
         task.required_assignments = required_assignments
         task.task_content_type = desired_content_type
+        task.task_answer_type = task_spec["answer_type"]
+        task.data_json = data_json
         session.add(task)
     return task
 

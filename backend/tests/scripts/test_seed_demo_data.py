@@ -80,13 +80,9 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     await db_session.commit()
 
     for filename, content in (
-        ("questionnaire-photo.png", b"questionnaire-image"),
-        ("image.jpg", b"regular-image"),
-        ("audio.wav", b"regular-audio"),
-        ("video.mp4", b"regular-video"),
-        ("annotation-image.jpg", b"annotation-image"),
-        ("annotation-audio.wav", b"annotation-audio"),
-        ("annotation-video.mp4", b"annotation-video"),
+        ("image.jpg", b"horses-image"),
+        ("sound.wav", b"audio-recording"),
+        ("samochod.mp4", b"car-video"),
     ):
         (media_dir / filename).write_bytes(content)
 
@@ -152,13 +148,42 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         "audio": (TaskContentType.AUDIO, TaskAnswerType.TEXT),
         "video": (TaskContentType.VIDEO, TaskAnswerType.TEXT),
         "annotation-image": (TaskContentType.IMAGE, TaskAnswerType.ANNOTATION),
-        "annotation-audio": (TaskContentType.AUDIO, TaskAnswerType.ANNOTATION),
+        "annotation-audio": (TaskContentType.AUDIO, TaskAnswerType.TEXT),
         "annotation-video": (TaskContentType.VIDEO, TaskAnswerType.ANNOTATION),
     }
     for name, (content_type, answer_type) in expected_media_tasks.items():
         task = active_tasks[_demo_id(f"task/{name}")]
         assert task.task_content_type == content_type
         assert task.task_answer_type == answer_type
+    assert (
+        active_tasks[_demo_id("task/questionnaire-photo")].data_json["questions"]
+        == [
+            {
+                "id": "horse-count",
+                "prompt": "Ile koni widzisz na zdjęciu?",
+                "answer_type": "single_choice",
+                "options": ["2", "3", "4"],
+            }
+        ]
+    )
+    assert active_tasks[_demo_id("task/image")].data_json["instruction"] == (
+        "Opisz krótko, co przedstawia zdjęcie."
+    )
+    assert active_tasks[_demo_id("task/audio")].data_json["instruction"] == (
+        "Opisz krótko, jakie dźwięki słychać w nagraniu."
+    )
+    assert active_tasks[_demo_id("task/video")].data_json["instruction"] == (
+        "Opisz krótko, co dzieje się na filmie."
+    )
+    assert active_tasks[_demo_id("task/annotation-image")].data_json[
+        "annotation_labels"
+    ] == ["Koń"]
+    assert active_tasks[_demo_id("task/annotation-audio")].data_json[
+        "instruction"
+    ] == "Zapisz słowa, które słyszysz w nagraniu."
+    assert active_tasks[_demo_id("task/annotation-video")].data_json[
+        "annotation_labels"
+    ] == ["Samochód"]
     active_resource_files = (
         await db_session.exec(
             select(ResourceFile).where(
@@ -181,13 +206,9 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         localstack.objects[resource.storage_path][0]
         for resource in active_resource_files
     } == {
-        b"questionnaire-image",
-        b"regular-image",
-        b"regular-audio",
-        b"regular-video",
-        b"annotation-image",
-        b"annotation-audio",
-        b"annotation-video",
+        b"horses-image",
+        b"audio-recording",
+        b"car-video",
     }
     assignments = (await db_session.exec(select(TaskAssignment))).all()
     assert len(assignments) >= 38

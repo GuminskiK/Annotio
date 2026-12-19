@@ -3,7 +3,7 @@ import type React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { changePasswordApi } from "@/api/auth/auth";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PasswordInput } from "@/components/custom/PasswordInput";
 import { PasswordRequirements } from "@/components/custom/PasswordRequirements";
 import { passwordRequirements } from "@/lib/userValidation";
@@ -44,12 +44,14 @@ export default function ResetPassword() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Set a new password</CardTitle>
-          <CardDescription>Choose a password that meets the security requirements.</CardDescription>
+          <CardTitle className="text-2xl">Set a new password</CardTitle>
         </CardHeader>
         <CardContent>
           {message ? (
-            <div className="space-y-4 text-sm"><p>{message}</p><Link className="text-primary underline underline-offset-4" to="/login">Go to login</Link></div>
+            <div className="flex flex-col items-start gap-6 text-sm">
+              <p className="self-center">{message}</p>
+              <Link className="self-center text-primary underline underline-offset-4" to="/login">Go to login</Link>
+            </div>
           ) : (
             <form className="space-y-5" onSubmit={handleSubmit}>
               <div className="grid gap-2"><Label htmlFor="new-password">New password</Label><PasswordInput id="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required /><PasswordRequirements password={password} inputId="new-password" /></div>

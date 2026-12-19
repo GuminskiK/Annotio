@@ -3,7 +3,7 @@ import type React from "react";
 import { Link } from "react-router-dom";
 import { requestPasswordResetApi } from "@/api/auth/auth";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -27,14 +27,13 @@ export default function ForgotPassword() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Reset password</CardTitle>
-          <CardDescription>Enter the email address associated with your account.</CardDescription>
+          <CardTitle className="text-2xl">Forgot password?</CardTitle>
         </CardHeader>
         <CardContent>
           {sent ? (
-            <div className="space-y-4 text-sm">
+            <div className="flex flex-col items-start gap-6 text-sm">
               <p>If the account exists, a password reset link has been sent to the provided email address.</p>
-              <Link className="text-primary underline underline-offset-4" to="/login">Go to login</Link>
+              <Link className="self-center text-primary underline underline-offset-4" to="/login">Go to login</Link>
             </div>
           ) : (
             <form className="space-y-5" onSubmit={handleSubmit}>
@@ -44,7 +43,6 @@ export default function ForgotPassword() {
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
               <Button className="w-full" type="submit">Send reset link</Button>
-              <Link className="block text-center text-sm text-primary underline underline-offset-4" to="/login">Go to login</Link>
             </form>
           )}
         </CardContent>
