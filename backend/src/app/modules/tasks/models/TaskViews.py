@@ -12,6 +12,7 @@ from .AssignmentResponseFile import AssignmentResponseFileRead
 
 class TaskResourceView(SQLModel):
     id: uuid.UUID
+    question_key: str | None
     original_name: str
     content_type: str | None
     url: str

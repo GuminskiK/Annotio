@@ -67,10 +67,8 @@ async def initiate_file_upload(
     question_key = (
         (request.question_key or "answer")
         if request.purpose == "assignment_response"
-        else None
+        else request.question_key
     )
-    if request.purpose == "task_resource" and request.question_key is not None:
-        raise BadRequestException("Task resource uploads cannot have a question key")
     if existing is not None:
         if (
             existing.user_id != user_id

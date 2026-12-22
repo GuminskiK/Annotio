@@ -614,7 +614,7 @@ async def test_questionnaire_rejects_file_answers(
 
 
 @pytest.mark.asyncio
-async def test_questionnaire_accepts_one_reference_image_and_exposes_its_type(
+async def test_questionnaire_reference_media_belongs_to_each_question(
     db_session,
     requester_user,
     user,
@@ -629,6 +629,8 @@ async def test_questionnaire_accepts_one_reference_image_and_exposes_its_type(
         data_json={
             "questions": [
                 {"id": "question", "prompt": "What is shown?", "answer_type": "text"},
+                {"id": "second", "prompt": "What happens?", "answer_type": "text"},
+                {"id": "third", "prompt": "Another question?", "answer_type": "text"},
             ],
         },
         reward=Decimal("1.00"),
@@ -646,14 +648,24 @@ async def test_questionnaire_accepts_one_reference_image_and_exposes_its_type(
     await db_session.commit()
     await db_session.refresh(assignment)
 
-    await upload_file_via_multipart(
+    first = await upload_file_via_multipart(
         requester_client,
         db_session,
         localstack,
-        {"purpose": "task_resource", "task_id": str(task.id)},
+        {"purpose": "task_resource", "task_id": str(task.id), "question_key": "question"},
         "reference.png",
         "image/png",
         b"image-content",
+    )
+
+    second = await upload_file_via_multipart(
+        requester_client,
+        db_session,
+        localstack,
+        {"purpose": "task_resource", "task_id": str(task.id), "question_key": "second"},
+        "reference.mp4",
+        "video/mp4",
+        b"video-content",
     )
 
     second_upload = requester_client.post(
@@ -662,19 +674,120 @@ async def test_questionnaire_accepts_one_reference_image_and_exposes_its_type(
             "client_upload_id": str(uuid4()),
             "purpose": "task_resource",
             "task_id": str(task.id),
+            "question_key": "question",
             "original_name": "second.png",
             "content_type": "image/png",
             "size_bytes": 13,
         },
     )
     assert second_upload.status_code == 400
+    pending_request = {
+        "purpose": "task_resource",
+        "task_id": str(task.id),
+        "question_key": "third",
+        "original_name": "pending.png",
+        "content_type": "image/png",
+        "size_bytes": 13,
+    }
+    pending = requester_client.post(
+        "/uploads", json={"client_upload_id": str(uuid4()), **pending_request}
+    )
+    assert pending.status_code == 200
+    duplicate_pending = requester_client.post(
+        "/uploads", json={"client_upload_id": str(uuid4()), **pending_request}
+    )
+    assert duplicate_pending.status_code == 400
+    for question_key in [None, "missing"]:
+        invalid = requester_client.post(
+            "/uploads",
+            json={
+                "client_upload_id": str(uuid4()),
+                "purpose": "task_resource",
+                "task_id": str(task.id),
+                "question_key": question_key,
+                "original_name": "invalid.png",
+                "content_type": "image/png",
+                "size_bytes": 13,
+            },
+        )
+        assert invalid.status_code == 400
 
     view = authenticated_client.get(
         f"/task_assignments/{assignment.id}/view"
     )
     assert view.status_code == 200
     assert view.json()["task_content_type"] == "questionnaire"
-    assert view.json()["resource_files"][0]["content_type"] == "image/png"
+    resources = {resource["id"]: resource for resource in view.json()["resource_files"]}
+    assert resources[first["file_id"]]["question_key"] == "question"
+    assert resources[first["file_id"]]["content_type"] == "image/png"
+    assert resources[second["file_id"]]["question_key"] == "second"
+    assert resources[second["file_id"]]["content_type"] == "video/mp4"
+
+    removed_question = requester_client.patch(
+        f"/tasks/{task.id}",
+        json={"data_json": {"questions": [task.data_json["questions"][0]]}},
+    )
+    assert removed_question.status_code == 400
+
+    clone = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "source_task_id": str(task.id),
+            "source_resource_ids": [first["file_id"]],
+            "data_json": task.data_json,
+            "reward": "1.00",
+            "task_content_type": "questionnaire",
+            "task_answer_type": "questionnaire",
+        },
+    )
+    assert clone.status_code == 201
+    copied = requester_client.get(f"/tasks/{clone.json()['id']}/resources")
+    assert copied.status_code == 200
+    assert len(copied.json()) == 1
+    assert copied.json()[0]["question_key"] == "question"
+    assert copied.json()[0]["id"] != first["file_id"]
+    await upload_file_via_multipart(
+        requester_client,
+        db_session,
+        localstack,
+        {
+            "purpose": "task_resource",
+            "task_id": clone.json()["id"],
+            "question_key": "second",
+        },
+        "replacement.png",
+        "image/png",
+        b"replacement",
+    )
+    copied = requester_client.get(f"/tasks/{clone.json()['id']}/resources")
+    assert {resource["question_key"] for resource in copied.json()} == {
+        "question", "second"
+    }
+
+    invalid_clone = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "source_task_id": str(task.id),
+            "source_resource_ids": [str(uuid4())],
+            "data_json": task.data_json,
+            "reward": "1.00",
+            "task_content_type": "questionnaire",
+            "task_answer_type": "questionnaire",
+        },
+    )
+    assert invalid_clone.status_code == 400
+
+    upload = (await db_session.exec(
+        select(FileUploadSession).where(
+            FileUploadSession.task_id == task.id,
+            FileUploadSession.question_key == "question",
+        )
+    )).one()
+    retry = requester_client.post(f"/uploads/{upload.id}/complete")
+    assert retry.status_code == 200
+    assert retry.json()["file_id"] == first["file_id"]
 
 
 @pytest.mark.asyncio
@@ -1013,3 +1126,161 @@ async def test_annotation_task_requires_media_and_labels(
     )
 
     assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "answer_type", "expected_status"),
+    [
+        ("image", "box_annotation", 201),
+        ("video", "box_annotation", 201),
+        ("audio", "box_annotation", 400),
+        ("audio", "range_annotation", 201),
+        ("video", "range_annotation", 201),
+        ("image", "range_annotation", 400),
+        ("text", "box_annotation", 400),
+        ("text", "range_annotation", 400),
+    ],
+)
+async def test_annotation_response_type_matches_content(
+    requester_client, requester_user, db_session, content_type, answer_type, expected_status,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    response = requester_client.post(
+        "/tasks",
+        json={
+            "campaign_id": str(campaign.id),
+            "reward": "1.00",
+            "task_content_type": content_type,
+            "task_answer_type": answer_type,
+            "data_json": {
+                "instruction": "Annotate the media",
+                "annotation_labels": ["Speech"],
+            },
+        },
+    )
+    assert response.status_code == expected_status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content_type,kind", [
+    (TaskContentType.AUDIO, "audio_region"),
+    (TaskContentType.VIDEO, "video_region"),
+])
+async def test_range_annotation_text_is_saved_and_visible_to_reviewer(
+    db_session, requester_user, user, requester_client, authenticated_client,
+    content_type, kind,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id, owner_id=requester_user.id,
+        data_json={"instruction": "Transcribe", "annotation_labels": ["Speech"]},
+        reward=Decimal("1.00"), task_content_type=content_type,
+        task_answer_type=TaskAnswerType.RANGE_ANNOTATION,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(task_id=task.id, storage_path="media", original_name="media", size_bytes=1)
+    assignment = TaskAssignment(task_id=task.id, worker_id=user.id, status=TaskAssignmentStatus.RESERVED)
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    item = {
+        "id": str(uuid4()), "resource_id": str(resource.id), "kind": kind, "label": "Speech",
+        "start_seconds": 1.0, "end_seconds": 2.5, "text": "Hello, world!",
+    }
+    annotation = {"version": 1, "items": [item]}
+    draft = authenticated_client.put(
+        f"/task_assignments/{assignment.id}/draft", json={"draft_data_json": {"annotation": annotation}},
+    )
+    assert draft.status_code == 200
+    view = authenticated_client.get(f"/task_assignments/{assignment.id}/view")
+    assert view.json()["draft_data_json"]["annotation"] == annotation
+    invalid = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.id}",
+        json={"annotation": {"version": 1, "items": [{**item, "text": 42}]}},
+    )
+    assert invalid.status_code == 400
+    submitted = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.id}", json={"annotation": annotation},
+    )
+    assert submitted.status_code == 200
+    review = requester_client.get(f"/task_assignments/{assignment.id}/view")
+    assert review.json()["result_data_json"]["annotation"] == annotation
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer_type", "incorrect_kind", "fields"),
+    [
+        (TaskAnswerType.BOX_ANNOTATION, "video_region", {"start_seconds": 1, "end_seconds": 2}),
+        (TaskAnswerType.RANGE_ANNOTATION, "video_track", {
+            "interpolation": "hold", "end_seconds": 2,
+            "keyframes": [{"time_seconds": 1, "box": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}}],
+        }),
+    ],
+)
+async def test_video_annotation_rejects_other_response_kind(
+    db_session, requester_user, user, authenticated_client, answer_type, incorrect_kind, fields,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id, owner_id=requester_user.id,
+        data_json={"instruction": "Annotate", "annotation_labels": ["Event"]},
+        reward=Decimal("1.00"), task_content_type=TaskContentType.VIDEO,
+        task_answer_type=answer_type,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(task_id=task.id, storage_path="video", original_name="video", size_bytes=1)
+    assignment = TaskAssignment(task_id=task.id, worker_id=user.id, status=TaskAssignmentStatus.RESERVED)
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    response = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.id}",
+        json={"annotation": {"version": 1, "items": [{
+            "id": str(uuid4()), "resource_id": str(resource.id),
+            "kind": incorrect_kind, "label": "Event", **fields,
+        }]}},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content_type", "answer_type", "kind", "fields"),
+    [
+        (TaskContentType.IMAGE, TaskAnswerType.BOX_ANNOTATION, "image_box", {
+            "box": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
+        }),
+        (TaskContentType.VIDEO, TaskAnswerType.BOX_ANNOTATION, "video_track", {
+            "interpolation": "hold", "end_seconds": 2,
+            "keyframes": [{"time_seconds": 1, "box": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2}}],
+        }),
+        (TaskContentType.VIDEO, TaskAnswerType.RANGE_ANNOTATION, "video_region", {
+            "start_seconds": 1, "end_seconds": 2,
+        }),
+    ],
+)
+async def test_new_annotation_types_accept_matching_items(
+    db_session, requester_user, user, authenticated_client, content_type, answer_type, kind, fields,
+):
+    campaign = await create_campaign(db_session, requester_user)
+    task = Task(
+        campaign_id=campaign.id, owner_id=requester_user.id,
+        data_json={"instruction": "Annotate", "annotation_labels": ["Event"]},
+        reward=Decimal("1.00"), task_content_type=content_type, task_answer_type=answer_type,
+    )
+    db_session.add(task)
+    await db_session.flush()
+    resource = ResourceFile(task_id=task.id, storage_path="media", original_name="media", size_bytes=1)
+    assignment = TaskAssignment(task_id=task.id, worker_id=user.id, status=TaskAssignmentStatus.RESERVED)
+    db_session.add_all([resource, assignment])
+    await db_session.commit()
+    response = authenticated_client.post(
+        f"/task_assignments/submit/{assignment.id}",
+        json={"annotation": {"version": 1, "items": [{
+            "id": str(uuid4()), "resource_id": str(resource.id),
+            "kind": kind, "label": "Event", **fields,
+        }]}},
+    )
+    assert response.status_code == 200

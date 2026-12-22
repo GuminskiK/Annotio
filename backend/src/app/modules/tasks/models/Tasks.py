@@ -27,6 +27,8 @@ class TaskAnswerType (Enum):
     FILE = "file"
     QUESTIONNAIRE = "questionnaire"
     ANNOTATION = "annotation"
+    BOX_ANNOTATION = "box_annotation"
+    RANGE_ANNOTATION = "range_annotation"
 
 class TaskBase(SQLModel):
     campaign_id: uuid.UUID = Field(foreign_key="campaign.id", index=True)
@@ -68,6 +70,7 @@ class Task(TaskBase, table=True):
 class TaskCreate(TaskBase):
     owner_id: uuid.UUID | None = None
     source_task_id: uuid.UUID | None = None
+    source_resource_ids: list[uuid.UUID] | None = None
 
 
 class TaskBulkCreate(TaskCreate):

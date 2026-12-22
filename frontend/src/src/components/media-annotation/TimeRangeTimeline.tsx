@@ -170,6 +170,21 @@ export function TimeRangeTimeline({
               Remove
             </Button>
           )}
+          <label className="w-full space-y-1 text-xs">
+            <span>Text / transcription</span>
+            <textarea
+              className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
+              value={item.text ?? ""}
+              readOnly={readOnly}
+              placeholder="Optional text for this time range"
+              onChange={(event) => {
+                const text = event.target.value;
+                onChange(items.map((current) =>
+                  current.id === item.id ? { ...current, text } : current,
+                ));
+              }}
+            />
+          </label>
         </div>
       ))}
     </div>

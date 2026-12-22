@@ -2,6 +2,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { TaskAnswerType, TaskContentType } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { answerTypeSupportsContent, answerTypesForContent } from "./taskWizardHelpers";
 
 export type TaskEditForm = {
   reward: string;
@@ -113,6 +114,9 @@ export function TaskDetailsEditForm({ editForm, setEditForm, editPending, handle
                   setEditForm((current) => ({
                     ...current,
                     task_content_type: event.target.value as TaskContentType,
+                    task_answer_type: answerTypeSupportsContent(current.task_answer_type, event.target.value)
+                      ? current.task_answer_type
+                      : "text",
                   }))
                 }
               >
@@ -137,18 +141,12 @@ export function TaskDetailsEditForm({ editForm, setEditForm, editPending, handle
                   }))
                 }
               >
-                {(
-                  [
-                    "text",
-                    "single_choice",
-                    "multiple_choice",
-                    "file",
-                    "questionnaire",
-                    "annotation",
-                  ] as const
-                ).map((answerType) => (
+                {editForm.task_answer_type === "annotation" && (
+                  <option value="annotation">annotation (legacy)</option>
+                )}
+                {answerTypesForContent(editForm.task_content_type).map((answerType) => (
                   <option key={answerType} value={answerType}>
-                    {answerType}
+                    {answerType.replace(/_/g, " ")}
                   </option>
                 ))}
               </select>

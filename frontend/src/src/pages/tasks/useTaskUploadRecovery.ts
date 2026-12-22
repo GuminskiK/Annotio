@@ -40,7 +40,7 @@ export function useTaskUploadRecovery(
       clearTaskUploadDraft(draftStorageKey);
       const cleanupResults = await Promise.allSettled(
         uploadDraft.entries.map((entry) =>
-          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken),
+          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken, entry.questionKey),
         ),
       );
       cleanupResults.forEach((result) => {
@@ -105,7 +105,7 @@ export function useTaskUploadRecovery(
       );
       const cleanupResults = await Promise.allSettled(
         deletedEntries.map((entry) =>
-          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken),
+          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken, entry.questionKey),
         ),
       );
       cleanupResults.forEach((result) => {

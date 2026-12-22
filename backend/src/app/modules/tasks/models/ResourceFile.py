@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 class ResourceFileBase(SQLModel):
     task_id: uuid.UUID = Field(foreign_key="task.id", index=True)
+    question_key: str | None = Field(default=None, max_length=100)
     storage_path: str
     original_name: str
     content_type: str | None = Field(default=None, max_length=255)
@@ -28,6 +29,7 @@ class ResourceFile(ResourceFileBase, table=True):
 
 class TaskResourceRead(SQLModel):
     id: uuid.UUID
+    question_key: str | None
     original_name: str
     content_type: str | None
     size_bytes: int | None

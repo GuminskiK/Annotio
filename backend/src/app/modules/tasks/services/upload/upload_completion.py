@@ -19,7 +19,10 @@ from src.app.modules.tasks.services.upload.upload_status import (
     UPLOAD_COMPLETED,
     UPLOAD_PENDING,
 )
-from src.app.modules.tasks.services.upload.upload_validation import _get_task_for_upload
+from src.app.modules.tasks.services.upload.upload_validation import (
+    _get_task_for_upload,
+    _validate_resource_question,
+)
 
 logger = get_logger(__name__)
 
@@ -44,7 +47,10 @@ async def _find_completed_file(
 ) -> FileUploadResult:
     if upload.purpose == "task_resource":
         result = await session.exec(
-            select(ResourceFile).where(ResourceFile.storage_path == upload.storage_path)
+            select(ResourceFile).where(
+                ResourceFile.storage_path == upload.storage_path,
+                ResourceFile.task_id == upload.task_id,
+            )
         )
         stored_file = result.one_or_none()
         if stored_file is None:
@@ -111,6 +117,7 @@ async def complete_file_upload(
                 status_code=409,
                 detail="Task files cannot be changed in this campaign state",
             )
+        _validate_resource_question(task, upload.question_key)
 
     expected_part_count = math.ceil(upload.size_bytes / upload.part_size_bytes)
     try:
@@ -166,6 +173,7 @@ async def complete_file_upload(
     if upload.purpose == "task_resource":
         resource = ResourceFile(
             task_id=upload.task_id,
+            question_key=upload.question_key,
             storage_path=upload.storage_path,
             original_name=upload.original_name,
             content_type=upload.content_type,

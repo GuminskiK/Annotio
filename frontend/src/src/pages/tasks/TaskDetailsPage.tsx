@@ -42,6 +42,7 @@ export default function TaskDetailsPage() {
   });
   const [editPending, setEditPending] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [exportNewOnly, setExportNewOnly] = useState(false);
@@ -123,9 +124,7 @@ export default function TaskDetailsPage() {
   };
 
   const handleTaskDelete = async () => {
-    if (!task || !window.confirm("Permanently delete this draft task?")) {
-      return;
-    }
+    if (!task) return;
     setDeletePending(true);
     try {
       await deleteTask(task.id);
@@ -138,17 +137,11 @@ export default function TaskDetailsPage() {
   };
 
   const handleTaskDeactivate = async () => {
-    if (
-      !task ||
-      !window.confirm(
-        "End this task? It will stop receiving new reservations. Existing assignments can still finish.",
-      )
-    ) {
-      return;
-    }
+    if (!task) return;
     setDeletePending(true);
     try {
       setTask(await deactivateTask(task.id));
+      setStatusOpen(false);
       toast.success("The task is no longer available for new reservations.");
     } catch (requestError: any) {
       toast.error(requestError.response?.data?.detail || "Could not end the task.");
@@ -192,59 +185,35 @@ export default function TaskDetailsPage() {
   }, [taskId]);
 
   if (loading) return <main className="p-8 text-center text-muted-foreground">Loading task...</main>;
-  if (error || !task) return <main className="p-8 text-center text-destructive">{error || "Task not found."}</main>;
+  if (error || !task || !campaign) return <main className="p-8 text-center text-destructive">{error || "Task not found."}</main>;
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <TaskDetailsSummary task={task} />
+      <TaskDetailsSummary
+        task={task}
+        onCopy={isOwner && canCreateCopy ? handleTaskCopy : undefined}
+        onDelete={isOwner && isEditable ? () => void handleTaskDelete() : undefined}
+        onEnd={isOwner && campaign.status === "paused" && task.active ? () => void handleTaskDeactivate() : undefined}
+        statusPending={deletePending}
+        statusOpen={statusOpen}
+        onStatusOpenChange={(open) => {
+          if (!deletePending) setStatusOpen(open);
+        }}
+        statusMessage={isOwner && campaign.status === "paused" && !task.active
+          ? "This task is ended and cannot receive new reservations."
+          : isOwner && campaign.status === "active"
+            ? "Pause the campaign before ending this task or creating a copy."
+            : undefined}
+      />
       {isOwner && isEditable && (
         <TaskDetailsEditForm {...{ editForm, setEditForm, editPending, handleTaskUpdate }} />
       )}
-      {isOwner && (
-        <Card>
-          <CardContent className="flex flex-wrap gap-2 p-4">
-            {canCreateCopy && (
-              <Button variant="outline" onClick={handleTaskCopy}>
-                Create a copy
-              </Button>
-            )}
-            {isEditable && (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={deletePending}
-                onClick={() => void handleTaskDelete()}
-              >
-                {deletePending ? "Deleting..." : "Delete draft task"}
-              </Button>
-            )}
-            {campaign?.status === "paused" && task.active && (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={deletePending}
-                onClick={() => void handleTaskDeactivate()}
-              >
-                {deletePending ? "Ending..." : "End task"}
-              </Button>
-            )}
-            {campaign?.status === "paused" && !task.active && (
-              <span className="self-center text-sm text-muted-foreground">
-                This task is ended and cannot receive new reservations.
-              </span>
-            )}
-            {campaign?.status === "active" && (
-              <span className="self-center text-sm text-muted-foreground">
-                Pause the campaign before ending this task or creating a copy.
-              </span>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      <span className="text-muted-foreground rounded-full bg-muted px-3 py-1 text-sm capitalize">Campaign:</span>{" "}
-      <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
-        {task.campaign_id}
-      </button>
+      <span className="block w-full rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">
+        Campaign:{" "}
+        <button className="text-primary underline" onClick={() => navigate(`/campaigns/${task.campaign_id}`)}>
+          {campaign.title}
+        </button>
+      </span>
 
       {stats && (
         <Card>

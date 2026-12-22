@@ -1,8 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { TaskResource } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TaskFilePicker } from "./TaskFilePicker";
 import type { SelectedFile } from "./taskWizardHelpers";
 
 type Props = {
@@ -30,8 +30,7 @@ export function TaskMediaFields({ contentType, sourceResources, files, setFiles,
           </ul>
         </div>
       )}
-      <Input
-        type="file"
+      <TaskFilePicker
         accept={`${contentType}/*`}
         multiple
         disabled={uploading}

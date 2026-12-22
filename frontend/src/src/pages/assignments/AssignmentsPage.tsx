@@ -122,7 +122,7 @@ export default function AssignmentsPage() {
                   Due: {new Date(assignment.expires_at).toLocaleString("en-US")}
                 </p>
               </div>
-              <Button onClick={() => navigate(`/tasks/${assignment.task_id}/execute`)}>
+              <Button onClick={() => navigate(`/tasks/${assignment.task_id}/execute?assignment=${encodeURIComponent(assignment.id)}`)}>
                 Resume task
               </Button>
             </CardHeader>

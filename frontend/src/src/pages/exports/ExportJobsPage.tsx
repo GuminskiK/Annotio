@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   confirmExportJob,
   downloadExportJob,
@@ -8,7 +8,7 @@ import {
   type ExportJob,
 } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "sonner";
 
 function formatBytes(size: number | null): string {
@@ -22,6 +22,73 @@ function formatBytes(size: number | null): string {
 function formatDate(value: string | null): string {
   if (!value) return "—";
   return new Date(value).toLocaleString();
+}
+
+type ExportJobRowProps = {
+  job: ExportJob;
+  highlighted: boolean;
+  pending: boolean;
+  onRetry: (job: ExportJob) => void;
+  onConfirmDownload: (job: ExportJob) => void;
+};
+
+export function ExportJobRow({ job, highlighted, pending, onRetry, onConfirmDownload }: ExportJobRowProps) {
+  const busy = job.status === "QUEUED" || job.status === "PROCESSING";
+  const canDownload =
+    job.status === "READY" &&
+    Boolean(job.expires_at) &&
+    Date.parse(job.expires_at || "") > Date.now();
+  const expired = job.status === "READY" && job.expires_at !== null && Date.parse(job.expires_at) <= Date.now();
+  const sourcePath = job.campaign_id
+    ? `/campaigns/${job.campaign_id}`
+    : job.task_id ? `/tasks/${job.task_id}/details` : null;
+
+  return (
+    <tr className={`border-b last:border-0 ${highlighted ? "bg-primary/10" : ""}`}>
+      <th scope="row" className="p-4 align-middle font-medium">
+        <p className="text-base">{job.campaign_id ? "Campaign ZIP" : "Task ZIP"}</p>
+        {sourcePath && (
+          <Link className="mt-1 inline-block text-xs font-normal text-primary underline" to={sourcePath}>
+            View {job.campaign_id ? "campaign" : "task"}
+          </Link>
+        )}
+      </th>
+      <td className="min-w-40 p-4 align-middle">
+        <p className="whitespace-nowrap text-muted-foreground">
+          Preparation: {job.progress_percentage}% · <span className="font-medium capitalize text-foreground">{expired ? "expired" : job.status.toLowerCase()}</span>
+        </p>
+        {job.error_message && <p className="mt-1 text-xs text-destructive">{job.error_message}</p>}
+        {job.downloaded_at && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Download confirmed: {formatDate(job.downloaded_at)}
+          </p>
+        )}
+      </td>
+      <td className="p-4 align-middle">{job.new_only ? "Only new" : "All accepted"}</td>
+      <td className="p-4 align-middle">{formatBytes(job.size_bytes)}</td>
+      <td className="p-4 align-middle">{formatDate(job.created_at)}</td>
+      <td className="p-4 align-middle">{formatDate(job.expires_at)}</td>
+      <td className="p-4 align-middle">
+        <div className="flex items-center gap-2">
+          {canDownload && (
+            <Button size="sm" onClick={() => downloadExportJob(job.id)}>
+              Download ZIP
+            </Button>
+          )}
+          {!job.downloaded_at && (job.status === "READY" || job.status === "EXPIRED") && (
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => onConfirmDownload(job)}>
+              Confirm download
+            </Button>
+          )}
+          {!busy && !canDownload && (
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => onRetry(job)}>
+              {pending ? "Preparing..." : "Generate again"}
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
 }
 
 export default function ExportJobsPage() {
@@ -79,113 +146,57 @@ export default function ExportJobsPage() {
   const highlightedJobId = searchParams.get("job");
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-semibold">Exports</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            ZIP files remain available for 1, 6, or 24 hours depending on their size.
-            Confirm completed downloads to exclude their responses from future &quot;Only new&quot; exports.
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => void refresh()}>Refresh</Button>
+    <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
+      <header>
+        <h1 className="text-2xl font-semibold">Exports</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          ZIP files remain available for 1, 6, or 24 hours depending on their size.
+          Confirm completed downloads to exclude their responses from future &quot;Only new&quot; exports.
+          This list updates automatically.
+        </p>
       </header>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {loading ? (
         <p className="text-center text-muted-foreground">Loading exports...</p>
       ) : jobs.length === 0 ? (
-        <Card>
+        !error && <Card>
           <CardContent className="p-6 text-sm text-muted-foreground">
             No exports have been requested yet.
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
-          {jobs.map((job) => {
-            const busy = job.status === "QUEUED" || job.status === "PROCESSING";
-            const canDownload =
-              job.status === "READY" &&
-              Boolean(job.expires_at) &&
-              Date.parse(job.expires_at || "") > Date.now();
-            return (
-              <Card
-                key={job.id}
-                className={job.id === highlightedJobId ? "border-primary" : undefined}
-              >
-                <CardHeader className="flex-row items-start justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-lg">
-                      {job.campaign_id ? "Campaign ZIP" : "Task ZIP"}
-                    </CardTitle>
-                    <p className="mt-1 break-all text-xs text-muted-foreground">
-                      {job.campaign_id || job.task_id}
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
-                    {job.status}
-                  </span>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {(busy || job.status === "READY") && (
-                    <div className="space-y-1">
-                      <progress
-                        className="w-full"
-                        max={100}
-                        value={job.progress_percentage}
-                        aria-label="Export preparation progress"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Preparation: {job.progress_percentage}%
-                      </p>
-                    </div>
-                  )}
-                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                    <div><dt className="text-muted-foreground">Mode</dt><dd>{job.new_only ? "Only new" : "All accepted"}</dd></div>
-                    <div><dt className="text-muted-foreground">Archive size</dt><dd>{formatBytes(job.size_bytes)}</dd></div>
-                    <div><dt className="text-muted-foreground">Created</dt><dd>{formatDate(job.created_at)}</dd></div>
-                    <div><dt className="text-muted-foreground">Expires</dt><dd>{formatDate(job.expires_at)}</dd></div>
-                  </dl>
-                  {job.error_message && (
-                    <p className="text-sm text-destructive">{job.error_message}</p>
-                  )}
-                  {job.downloaded_at && (
-                    <p className="text-sm text-muted-foreground">
-                      Download confirmed: {formatDate(job.downloaded_at)}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    {canDownload && (
-                      <Button onClick={() => downloadExportJob(job.id)}>
-                        Download ZIP
-                      </Button>
-                    )}
-                    {!job.downloaded_at && (job.status === "READY" || job.status === "EXPIRED") && (
-                      <Button
-                        variant="outline"
-                        disabled={pendingJobId === job.id}
-                        onClick={() => void confirmDownload(job)}
-                      >
-                        Confirm download
-                      </Button>
-                    )}
-                    {!busy && !canDownload && (
-                      <Button
-                        variant="outline"
-                        disabled={pendingJobId === job.id}
-                        onClick={() => void retry(job)}
-                      >
-                        {pendingJobId === job.id
-                          ? "Preparing..."
-                          : "Generate again"}
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1050px] text-left text-sm">
+                <thead className="border-b text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="p-4">Export</th>
+                    <th scope="col" className="p-4">Status</th>
+                    <th scope="col" className="p-4">Mode</th>
+                    <th scope="col" className="p-4">Archive size</th>
+                    <th scope="col" className="p-4">Created</th>
+                    <th scope="col" className="p-4">Expires</th>
+                    <th scope="col" className="p-4">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.map((job) => (
+                    <ExportJobRow
+                      key={job.id}
+                      job={job}
+                      highlighted={job.id === highlightedJobId}
+                      pending={pendingJobId === job.id}
+                      onRetry={(item) => void retry(item)}
+                      onConfirmDownload={(item) => void confirmDownload(item)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
       )}
     </main>
   );

@@ -2,10 +2,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { answerTypes } from "./taskWizardHelpers";
+import { isAnnotationAnswer } from "@/api/annotations";
+import { answerTypesForContent } from "./taskWizardHelpers";
 import { TaskMediaFields } from "./TaskMediaFields";
 import { TaskQuestionnaireFields } from "./TaskQuestionnaireFields";
 import { TaskUploadRecovery } from "./TaskUploadRecovery";
+import { TaskWizardSelect } from "./TaskWizardSelect";
 import { useTaskWizard } from "./useTaskWizard";
 
 export default function TaskWizard() {
@@ -26,59 +28,55 @@ export default function TaskWizard() {
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-3xl">
         <CardHeader>
-          <CardTitle className="text-lg font-semibold">
+          <CardTitle className="text-2xl font-semibold">
             Task wizard
           </CardTitle>
         </CardHeader>
         <CardContent>
           <form className="space-y-5" onSubmit={submit}>
             <div>
-              <Label className="mb-2">Campaign</Label>
-              <select
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              <Label className="mb-2" htmlFor="task-campaign">Campaign</Label>
+              <TaskWizardSelect
+                id="task-campaign"
                 value={form.campaign_id}
-                onChange={(event) => update("campaign_id", event.target.value)}
+                onValueChange={(value) => update("campaign_id", value)}
+                options={campaigns.map((campaign) => ({ value: campaign.id, label: campaign.title }))}
+                placeholder="Select a campaign"
                 required
-              >
-                <option value="">Select a campaign</option>
-                {campaigns.map((campaign) => (
-                  <option key={campaign.id} value={campaign.id}>
-                    {campaign.title}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <Label className="mb-2">Input content type</Label>
-                <select
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                <Label className="mb-2" htmlFor="task-content-type">Input content type</Label>
+                <TaskWizardSelect
+                  id="task-content-type"
                   value={form.task_content_type}
                   disabled={questionnaireLock === "response" || uploading}
-                  onChange={(event) => changeContentType(event.target.value)}
-                >
-                  <option value="text">Text</option>
-                  <option value="image">Image</option>
-                  <option value="video">Video</option>
-                  <option value="audio">Audio</option>
-                  <option value="questionnaire">Questionnaire</option>
-                </select>
+                  onValueChange={changeContentType}
+                  options={[
+                    { value: "text", label: "Text" },
+                    { value: "image", label: "Image" },
+                    { value: "video", label: "Video" },
+                    { value: "audio", label: "Audio" },
+                    { value: "questionnaire", label: "Questionnaire" },
+                  ]}
+                />
               </div>
               <div>
-                <Label className="mb-2">Response type</Label>
-                <select
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                <Label className="mb-2" htmlFor="task-answer-type">Response type</Label>
+                <TaskWizardSelect
+                  id="task-answer-type"
                   value={form.task_answer_type}
                   disabled={questionnaireLock === "content" || uploading}
-                  onChange={(event) => changeAnswerType(event.target.value)}
-                >
-                  {answerTypes.map((type) => (
-                    <option key={type} value={type}>
-                      {type.replace(/_/g, " ")}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={changeAnswerType}
+                  options={[
+                    ...(form.task_answer_type === "annotation"
+                      ? [{ value: "annotation", label: "annotation (legacy)" }]
+                      : []),
+                    ...answerTypesForContent(form.task_content_type).map((type) => ({ value: type, label: type.replace(/_/g, " ") })),
+                  ]}
+                />
               </div>
               <div>
                 <Label className="mb-2">Reward per submission</Label>
@@ -160,7 +158,7 @@ export default function TaskWizard() {
               </div>
             )}
 
-            {form.task_answer_type === "annotation" && (
+            {isAnnotationAnswer(form.task_answer_type) && (
               <div>
                 <Label className="mb-2">Annotation labels, one per line</Label>
                 <textarea
@@ -177,7 +175,7 @@ export default function TaskWizard() {
             )}
 
             {form.task_answer_type === "questionnaire" && (
-              <TaskQuestionnaireFields {...{ files, setFiles, questions, setQuestions, updateQuestion, uploading }} />
+              <TaskQuestionnaireFields {...{ questions, setQuestions, updateQuestion, uploading }} />
             )}
 
             {isMedia && (

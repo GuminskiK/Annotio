@@ -5,8 +5,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from scripts.seed_demo_data import _demo_id, seed_demo_data
 from sqlmodel import col, select
+
+import scripts.seed_demo_data as demo_seed
+from scripts.seed_demo_data import _demo_id, seed_demo_data
 from src.app.modules.audit.models.Dispute import Dispute
 from src.app.modules.audit.services.ranking_service import fetch_ranking
 from src.app.modules.auth.models.Users import Role, User
@@ -76,7 +78,7 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     assert wallet.locked_balance == Decimal("7.50")
     assert await db_session.get(Task, _demo_id("task/questionnaire")) is not None
     assert await db_session.get(Task, _demo_id("task/image")) is None
-    wallet.available_balance += Decimal("7.00")
+    wallet.available_balance += Decimal("8.00")
     await db_session.commit()
 
     for filename, content in (
@@ -92,7 +94,7 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     await db_session.commit()
 
     assert wallet.available_balance == Decimal("100.00")
-    assert wallet.locked_balance == Decimal("14.50")
+    assert wallet.locked_balance == Decimal("15.50")
     wallet.available_balance += Decimal("7.00")
     await db_session.commit()
 
@@ -104,7 +106,7 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     await db_session.commit()
 
     assert wallet.available_balance == Decimal("107.00")
-    assert wallet.locked_balance == Decimal("14.50")
+    assert wallet.locked_balance == Decimal("15.50")
     assert len((await db_session.exec(select(User))).all()) == 6
     auditor_result = await db_session.exec(
         select(User).where(User.username == "annotio_demo_auditor")
@@ -130,7 +132,8 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         TaskAnswerType.MULTIPLE_CHOICE,
         TaskAnswerType.FILE,
         TaskAnswerType.QUESTIONNAIRE,
-        TaskAnswerType.ANNOTATION,
+        TaskAnswerType.BOX_ANNOTATION,
+        TaskAnswerType.RANGE_ANNOTATION,
     }
     active_campaign = await db_session.get(Campaign, _demo_id("campaign/active"))
     assert active_campaign is not None
@@ -147,9 +150,10 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         "image": (TaskContentType.IMAGE, TaskAnswerType.TEXT),
         "audio": (TaskContentType.AUDIO, TaskAnswerType.TEXT),
         "video": (TaskContentType.VIDEO, TaskAnswerType.TEXT),
-        "annotation-image": (TaskContentType.IMAGE, TaskAnswerType.ANNOTATION),
-        "annotation-audio": (TaskContentType.AUDIO, TaskAnswerType.TEXT),
-        "annotation-video": (TaskContentType.VIDEO, TaskAnswerType.ANNOTATION),
+        "annotation-image-box": (TaskContentType.IMAGE, TaskAnswerType.BOX_ANNOTATION),
+        "annotation-audio-range": (TaskContentType.AUDIO, TaskAnswerType.RANGE_ANNOTATION),
+        "annotation-video-box": (TaskContentType.VIDEO, TaskAnswerType.BOX_ANNOTATION),
+        "annotation-video-range": (TaskContentType.VIDEO, TaskAnswerType.RANGE_ANNOTATION),
     }
     for name, (content_type, answer_type) in expected_media_tasks.items():
         task = active_tasks[_demo_id(f"task/{name}")]
@@ -175,13 +179,16 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     assert active_tasks[_demo_id("task/video")].data_json["instruction"] == (
         "Opisz krótko, co dzieje się na filmie."
     )
-    assert active_tasks[_demo_id("task/annotation-image")].data_json[
+    assert active_tasks[_demo_id("task/annotation-image-box")].data_json[
         "annotation_labels"
     ] == ["Koń"]
-    assert active_tasks[_demo_id("task/annotation-audio")].data_json[
-        "instruction"
-    ] == "Zapisz słowa, które słyszysz w nagraniu."
-    assert active_tasks[_demo_id("task/annotation-video")].data_json[
+    assert active_tasks[_demo_id("task/annotation-audio-range")].data_json[
+        "annotation_labels"
+    ] == ["Mowa"]
+    assert active_tasks[_demo_id("task/annotation-video-box")].data_json[
+        "annotation_labels"
+    ] == ["Samochód"]
+    assert active_tasks[_demo_id("task/annotation-video-range")].data_json[
         "annotation_labels"
     ] == ["Samochód"]
     active_resource_files = (
@@ -197,7 +204,12 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
             )
         )
     ).all()
-    assert len(active_resource_files) == 7
+    assert len(active_resource_files) == 8
+    assert next(
+        resource.question_key
+        for resource in active_resource_files
+        if resource.task_id == _demo_id("task/questionnaire-photo")
+    ) == "horse-count"
     assert all(
         resource.content_type and resource.size_bytes
         for resource in active_resource_files
@@ -224,7 +236,7 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
     assert len((await db_session.exec(select(Dispute))).all()) == 2
     assert len((await db_session.exec(select(Notification))).all()) == 4
     assert len((await db_session.exec(select(Transaction))).all()) == 6
-    assert len(localstack.objects) == 9
+    assert len(localstack.objects) == 10
 
     ranking = await fetch_ranking(db_session)
     assert [entry["username"] for entry in ranking] == [
@@ -233,6 +245,95 @@ async def test_demo_seed_is_repeatable_without_resetting_wallets(
         "annotio_demo_rank_auditor",
     ]
     assert [entry["rejection_rate"] for entry in ranking] == [0.0, 0.1, 0.2]
+
+
+@pytest.mark.asyncio
+async def test_reseed_preserves_legacy_annotation_answers_and_funds_new_tasks(
+    db_session, localstack, tmp_path, monkeypatch,
+):
+    media_dir = tmp_path / "demo_media"
+    media_dir.mkdir()
+    for filename in ("image.jpg", "sound.wav", "samochod.mp4"):
+        (media_dir / filename).write_bytes(b"demo media")
+
+    current_specs = demo_seed._ACTIVE_TASKS
+    by_name = {spec["name"]: spec for spec in current_specs}
+    old_audio = {
+        **by_name["annotation-audio-range"],
+        "name": "annotation-audio",
+        "answer_type": TaskAnswerType.TEXT,
+        "instruction": "Zapisz słowa, które słyszysz w nagraniu.",
+    }
+    old_audio.pop("data_json")
+    legacy_specs = tuple(
+        spec for spec in current_specs if not spec["name"].startswith("annotation-")
+    ) + (
+        {
+            **by_name["annotation-image-box"],
+            "name": "annotation-image",
+            "answer_type": TaskAnswerType.ANNOTATION,
+        },
+        old_audio,
+        {
+            **by_name["annotation-video-box"],
+            "name": "annotation-video",
+            "answer_type": TaskAnswerType.ANNOTATION,
+        },
+    )
+    with monkeypatch.context() as legacy_seed:
+        legacy_seed.setattr(demo_seed, "_ACTIVE_TASKS", legacy_specs)
+        await seed_demo_data(db_session, "TestDemoPassword123!", media_dir=media_dir)
+        await db_session.commit()
+
+    requester_id = _demo_id("user/annotio_demo_requester")
+    wallet = await db_session.get(Wallet, requester_id)
+    assert wallet is not None
+    old_locked = wallet.locked_balance
+    video_answer = {
+        "annotation": {
+            "version": 1,
+            "items": [{
+                "id": "range",
+                "resource_id": str(_demo_id("resource/active-annotation-video")),
+                "kind": "video_region",
+                "label": "Samochód",
+                "start_seconds": 1,
+                "end_seconds": 2,
+            }],
+        }
+    }
+    audio_answer = {"answer": "Starsza transkrypcja"}
+    audio_assignment = TaskAssignment(
+        task_id=_demo_id("task/annotation-audio"),
+        worker_id=requester_id,
+        status=TaskAssignmentStatus.SUBMITTED,
+        result_data_json=audio_answer,
+    )
+    video_assignment = TaskAssignment(
+        task_id=_demo_id("task/annotation-video"),
+        worker_id=requester_id,
+        status=TaskAssignmentStatus.SUBMITTED,
+        result_data_json=video_answer,
+    )
+    db_session.add_all([audio_assignment, video_assignment])
+    await db_session.commit()
+
+    await seed_demo_data(db_session, "TestDemoPassword123!", media_dir=media_dir)
+    await db_session.commit()
+    assert wallet.locked_balance == old_locked + Decimal("4.00")
+    assert (await db_session.get(Task, _demo_id("task/annotation-audio"))).task_answer_type == TaskAnswerType.TEXT
+    assert (await db_session.get(Task, _demo_id("task/annotation-video"))).task_answer_type == TaskAnswerType.ANNOTATION
+    assert audio_assignment.result_data_json == audio_answer
+    assert video_assignment.result_data_json == video_answer
+    for name in (
+        "annotation-image-box", "annotation-audio-range",
+        "annotation-video-box", "annotation-video-range",
+    ):
+        assert await db_session.get(Task, _demo_id(f"task/{name}")) is not None
+
+    await seed_demo_data(db_session, "TestDemoPassword123!", media_dir=media_dir)
+    await db_session.commit()
+    assert wallet.locked_balance == old_locked + Decimal("4.00")
 
 
 @pytest.mark.asyncio

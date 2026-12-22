@@ -10,12 +10,14 @@ import type { BoxDrawing, Resource } from "./types";
 
 export function VideoEditor({
   resource,
+  mode,
   items,
   label,
   readOnly,
   onChange,
 }: {
   resource: Resource;
+  mode: "box" | "range" | "both";
   items: (VideoRegionAnnotation | VideoTrackAnnotation)[];
   label: string;
   readOnly: boolean;
@@ -181,7 +183,7 @@ export function VideoEditor({
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
           />
-          {size.width > 0 && size.height > 0 && (
+          {mode !== "range" && size.width > 0 && size.height > 0 && (
             <Stage
               width={size.width}
               height={size.height}
@@ -285,6 +287,7 @@ export function VideoEditor({
 
       <VideoAnnotationControls
         resourceId={resource.id}
+        mode={mode}
         items={items}
         tracks={tracks}
         regions={regions}

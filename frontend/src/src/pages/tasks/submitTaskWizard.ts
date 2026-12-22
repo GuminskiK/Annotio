@@ -1,11 +1,12 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import type { NavigateFunction } from "react-router-dom";
+import { isAnnotationAnswer } from "@/api/annotations";
 import {
   clearTaskFileUploadState, createBulkTasks, createTask,
   type TaskAnswerType, type TaskContentType, type TaskResource,
 } from "@/api/tasks";
 import {
-  clearTaskUploadDraft, fileIdentity, parseOptions, requestErrorMessage,
+  answerTypeSupportsContent, clearTaskUploadDraft, fileIdentity, parseOptions, requestErrorMessage,
   saveTaskUploadDraft, uploadDraftFiles,
   type QuestionDraft, type SelectedFile, type TaskUploadDraft,
 } from "./taskWizardHelpers";
@@ -57,6 +58,11 @@ export async function submitTaskWizard(
   event.preventDefault();
   setError("");
   setUploadProgress(null);
+  const selectedFiles: Array<SelectedFile & { questionKey?: string }> = isQuestionnaire
+    ? questions.flatMap((question) => question.referenceFile
+      ? [{ ...question.referenceFile, questionKey: question.id }]
+      : [])
+    : files;
   try {
     if (bulkMode && form.task_answer_type === "questionnaire") {
       setError("Bulk file uploads do not support questionnaire responses yet.");
@@ -67,14 +73,14 @@ export async function submitTaskWizard(
       return;
     }
     if (
-      form.task_answer_type === "annotation" &&
-      form.task_content_type === "text"
+      isAnnotationAnswer(form.task_answer_type) &&
+      !answerTypeSupportsContent(form.task_answer_type, form.task_content_type)
     ) {
-      setError("Annotation tasks require image, audio, or video content.");
+      setError("The annotation response type is incompatible with the content type.");
       return;
     }
     if (
-      form.task_answer_type === "annotation" &&
+      isAnnotationAnswer(form.task_answer_type) &&
       parseOptions(form.options).length === 0
     ) {
       setError("Add at least one annotation label.");
@@ -94,19 +100,12 @@ export async function submitTaskWizard(
     }
     if (
       isQuestionnaire &&
-      files.length + sourceResources.length > 1
-    ) {
-      setError("Questionnaires can have at most one reference image or video.");
-      return;
-    }
-    if (
-      isQuestionnaire &&
       questions.some((question) => !question.prompt.trim())
     ) {
       setError("Enter text for every questionnaire question.");
       return;
     }
-    if (files.length > 0 && !draftStorageKey) {
+    if (selectedFiles.length > 0 && !draftStorageKey) {
       setError("Could not identify your account to save upload recovery data.");
       return;
     }
@@ -129,7 +128,7 @@ export async function submitTaskWizard(
           })),
         }
         : {}),
-      ...(taskType === "annotation"
+      ...(isAnnotationAnswer(taskType)
         ? { annotation_labels: parseOptions(form.options) }
         : {}),
     };
@@ -156,11 +155,15 @@ export async function submitTaskWizard(
         await createTask({
           ...common,
           ...(sourceTaskId ? { source_task_id: sourceTaskId } : {}),
+          ...(sourceTaskId && isQuestionnaire
+            ? { source_resource_ids: questions.flatMap((question) =>
+              question.sourceResource ? [question.sourceResource.id] : []) }
+            : {}),
           data_json: taskData,
         }),
       ];
 
-    if (files.length > 0) {
+    if (selectedFiles.length > 0) {
       if (bulkMode && tasks.length !== files.length) {
         const cleanupResults = await Promise.allSettled(
           tasks.map((task) => discardCreatedTask(task.id)),
@@ -176,10 +179,11 @@ export async function submitTaskWizard(
       }
       const draft: TaskUploadDraft = {
         version: 1,
-        entries: files.map((selectedFile, index) => ({
+        entries: selectedFiles.map((selectedFile, index) => ({
           taskId: bulkMode ? tasks[index].id : tasks[0].id,
           campaignId: form.campaign_id,
           uploadToken: selectedFile.id,
+          ...(selectedFile.questionKey ? { questionKey: selectedFile.questionKey } : {}),
           ...fileIdentity(selectedFile.file),
         })),
       };
@@ -209,7 +213,7 @@ export async function submitTaskWizard(
         await uploadDraftFiles(
           draft.entries.map((entry, index) => ({
             entry,
-            file: files[index].file,
+            file: selectedFiles[index].file,
           })),
           setUploadProgress,
         );
@@ -239,7 +243,7 @@ export async function submitTaskWizard(
       }
       const cleanupResults = await Promise.allSettled(
         draft.entries.map((entry) =>
-          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken),
+          clearTaskFileUploadState(entry.taskId, entry, entry.uploadToken, entry.questionKey),
         ),
       );
       cleanupResults.forEach((result) => {

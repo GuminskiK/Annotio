@@ -12,7 +12,9 @@ export type TaskAnswerType =
   | "multiple_choice"
   | "file"
   | "questionnaire"
-  | "annotation";
+  | "annotation"
+  | "box_annotation"
+  | "range_annotation";
 
 export type QuestionnaireQuestion = {
   id: string;
@@ -66,6 +68,7 @@ export type AssignmentView = {
   };
   resource_files: {
     id: string;
+    question_key: string | null;
     original_name: string;
     content_type: string | null;
     url: string;
@@ -96,6 +99,7 @@ export type ResponseFile = {
 
 export type TaskResource = {
   id: string;
+  question_key: string | null;
   original_name: string;
   content_type: string | null;
   size_bytes: number | null;

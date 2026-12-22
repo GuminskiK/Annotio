@@ -63,6 +63,8 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
         raise CampaignNotDraft()
 
     source_resources: list[ResourceFile] = []
+    if task.source_resource_ids is not None and task.source_task_id is None:
+        raise BadRequestException("Source resource selection requires a source task")
     if task.source_task_id is not None:
         source_result = await session.exec(
             select(Task)
@@ -81,6 +83,19 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
             select(ResourceFile).where(ResourceFile.task_id == source_task.id)
         )
         source_resources = list(resources_result.all())
+        if task.source_resource_ids is not None:
+            selected_ids = set(task.source_resource_ids)
+            if not selected_ids.issubset({resource.id for resource in source_resources}):
+                raise BadRequestException("Selected source files do not belong to the source task")
+            source_resources = [
+                resource for resource in source_resources if resource.id in selected_ids
+            ]
+        if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+            question_ids = {question["id"] for question in task.data_json["questions"]}
+            if any(resource.question_key not in question_ids for resource in source_resources):
+                raise BadRequestException("Source files must belong to questionnaire questions")
+            if len({resource.question_key for resource in source_resources}) != len(source_resources):
+                raise BadRequestException("Each question may have at most one reference file")
         if any(
             not _task_resource_type_matches(
                 task.task_content_type,
@@ -100,7 +115,7 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
     ):
         raise TimeLimitTooShortException()
 
-    data = task.model_dump(exclude={"owner_id", "source_task_id"})
+    data = task.model_dump(exclude={"owner_id", "source_task_id", "source_resource_ids"})
     db_task = Task(**data)
     db_task.owner_id = owner_id
     session.add(db_task)
@@ -109,6 +124,11 @@ async def create_task(session: AsyncSession, task: TaskCreate, owner_id: UUID):
         [
             ResourceFile(
                 task_id=db_task.id,
+                question_key=(
+                    resource.question_key
+                    if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE
+                    else None
+                ),
                 storage_path=resource.storage_path,
                 original_name=resource.original_name,
                 content_type=resource.content_type,
@@ -138,7 +158,7 @@ async def create_bulk_tasks(
     owner_id: UUID,
 ) -> list[Task]:
     _validate_task_definition(task)
-    if task.source_task_id is not None:
+    if task.source_task_id is not None or task.source_resource_ids is not None:
         raise BadRequestException("Bulk task creation cannot clone a source task")
     if task.task_content_type == TaskContentType.TEXT:
         raise BadRequestException("Bulk tasks require image, audio, or video content")
@@ -165,7 +185,9 @@ async def create_bulk_tasks(
 
     tasks = [
         Task(
-            **task.model_dump(exclude={"owner_id", "file_count"}),
+            **task.model_dump(
+                exclude={"owner_id", "file_count", "source_task_id", "source_resource_ids"}
+            ),
             owner_id=owner_id,
         )
         for _ in range(task.file_count)
@@ -254,20 +276,36 @@ async def update_task(
         ),
     )
     _validate_task_definition(task_definition)
-    if "task_content_type" in update_data:
+    if "task_content_type" in update_data or (
+        "data_json" in update_data
+        and task_definition.task_answer_type == TaskAnswerType.QUESTIONNAIRE
+    ):
         resources_result = await session.exec(
             select(ResourceFile).where(ResourceFile.task_id == db_task.id)
         )
-        if any(
+        resources = list(resources_result.all())
+        if "task_content_type" in update_data and any(
             not _task_resource_type_matches(
                 task_definition.task_content_type,
-                resource.content_type,
+                resource.content_type or "",
             )
-            for resource in resources_result.all()
+            for resource in resources
         ):
             raise BadRequestException(
                 "The new content type is incompatible with the task's uploaded files"
             )
+        if task_definition.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+            question_ids = {
+                question["id"] for question in task_definition.data_json["questions"]
+            }
+            if any(
+                resource.question_key is not None
+                and resource.question_key not in question_ids
+                for resource in resources
+            ):
+                raise BadRequestException(
+                    "A question with reference media cannot be removed"
+                )
 
     for key, value in update_data.items():
         setattr(db_task, key, value)

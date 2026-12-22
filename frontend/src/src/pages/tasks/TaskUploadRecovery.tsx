@@ -1,8 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TaskFilePicker } from "./TaskFilePicker";
 import type { TaskUploadDraft } from "./taskWizardHelpers";
 
 type Props = {
@@ -46,8 +46,7 @@ export function TaskUploadRecovery({ uploadDraft, resumeFiles, setResumeFiles, s
                 </li>
               ))}
             </ul>
-            <Input
-              type="file"
+            <TaskFilePicker
               accept="image/*,audio/*,video/*"
               multiple
               disabled={resuming}

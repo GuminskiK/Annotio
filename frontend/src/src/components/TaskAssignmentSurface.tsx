@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   emptyAnnotationDocument,
+  isAnnotationAnswer,
   type MediaAnnotationDocument,
 } from "@/api/annotations";
 import {
@@ -58,6 +59,7 @@ export default function TaskAssignmentSurface({
   const questions = view.data_json.questions || [];
   const options = view.data_json.options || [];
   const instruction = view.data_json.instruction || "";
+  const isAnnotation = isAnnotationAnswer(view.task_answer_type);
   const initialAnswers = useMemo(() => getInitialAnswers(
     view.result_data_json,
     view.draft_data_json,
@@ -65,7 +67,6 @@ export default function TaskAssignmentSurface({
     view.task_answer_type,
     review,
   ), [
-    questions,
     review,
     view.draft_data_json,
     view.result_data_json,
@@ -99,12 +100,12 @@ export default function TaskAssignmentSurface({
 
   const draftData = useMemo(
     () =>
-      view.task_answer_type === "annotation"
+      isAnnotation
         ? { annotation }
         : view.task_answer_type === "questionnaire"
           ? { answers: { ...answers } }
           : { answer: answers.answer ?? "" },
-    [annotation, answers, view.task_answer_type],
+    [annotation, answers, isAnnotation, view.task_answer_type],
   );
 
   const {
@@ -213,7 +214,7 @@ export default function TaskAssignmentSurface({
 
   const requiredQuestions: QuestionnaireQuestion[] = questions;
 
-  const canSubmit = view.task_answer_type === "annotation"
+  const canSubmit = isAnnotation
     ? annotation.items.length > 0
     : view.task_answer_type === "questionnaire"
       ? requiredQuestions.length > 0 && requiredQuestions.every((question) =>
@@ -234,7 +235,7 @@ export default function TaskAssignmentSurface({
     setUploadProgress(null);
     try {
       const payload =
-        view.task_answer_type === "annotation"
+        isAnnotation
           ? { annotation }
           : view.task_answer_type === "questionnaire"
             ? { answers: { ...answers } }
@@ -261,7 +262,7 @@ export default function TaskAssignmentSurface({
       <Card>
         <CardHeader>
           <CardTitle>
-            {view.task_answer_type === "annotation"
+            {isAnnotation
               ? "Media annotation"
               : view.task_answer_type === "questionnaire"
                 ? "Questionnaire"
@@ -269,19 +270,11 @@ export default function TaskAssignmentSurface({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
-          {view.task_answer_type === "questionnaire" &&
-            view.resource_files.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="text-sm font-medium">Reference media</h3>
-                {view.resource_files.map((file) => (
-                  <QuestionnaireResource key={file.id} file={file} />
-                ))}
-              </section>
-            )}
-          {view.task_answer_type === "annotation" ? (
+          {isAnnotation ? (
             <Suspense fallback={<p className="text-sm text-muted-foreground">Loading annotation tools...</p>}>
               <MediaAnnotationEditor
                 contentType={view.task_content_type}
+                answerType={view.task_answer_type}
                 resources={view.resource_files}
                 labels={view.data_json.annotation_labels || []}
                 value={annotation}
@@ -293,6 +286,9 @@ export default function TaskAssignmentSurface({
             ? requiredQuestions.map((question, index) => (
               <section key={question.id} className="space-y-3 rounded-md border p-4">
                 <h3 className="font-medium">{index + 1}. {question.prompt}</h3>
+                {view.resource_files.filter((file) => file.question_key === question.id).map((file) => (
+                  <QuestionnaireResource key={file.id} file={file} />
+                ))}
                 <p className="text-xs text-muted-foreground">{answerLabel(question.answer_type)}</p>
                 <AssignmentAnswerField questionKey={question.id} type={question.answer_type} answerOptions={question.options || []} {...answerFieldProps} />
               </section>

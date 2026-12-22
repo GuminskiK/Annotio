@@ -25,12 +25,14 @@ export type AudioRegionAnnotation = AnnotationItemBase & {
   kind: "audio_region";
   start_seconds: number;
   end_seconds: number;
+  text?: string;
 };
 
 export type VideoRegionAnnotation = AnnotationItemBase & {
   kind: "video_region";
   start_seconds: number;
   end_seconds: number;
+  text?: string;
 };
 
 export type VideoTrackAnnotation = AnnotationItemBase & {
@@ -55,3 +57,7 @@ export const emptyAnnotationDocument: MediaAnnotationDocument = {
   version: 1,
   items: [],
 };
+
+export function isAnnotationAnswer(type: string): boolean {
+  return type === "annotation" || type === "box_annotation" || type === "range_annotation";
+}

@@ -44,7 +44,12 @@ export function AssignmentActions({
           </p>
         </div>
       )}
-      {!review && (
+      {review ? (
+        <div className="flex justify-end gap-3">
+          <Button variant="destructive" onClick={() => onReview?.("reject")}>Reject</Button>
+          <Button onClick={() => onReview?.("accept")}>Approve</Button>
+        </div>
+      ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <div aria-live="polite" className="text-sm text-muted-foreground">
             {draftSaving
@@ -55,36 +60,29 @@ export function AssignmentActions({
                   ? `Saved at ${new Date(draftSavedAt).toLocaleTimeString()}`
                   : "Progress not saved yet"}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              !canSaveDraft ||
-              draftSaving ||
-              uploadingFiles ||
-              !hasUnsavedChanges
-            }
-            onClick={saveDraft}
-          >
-            Save now
-          </Button>
+          <div className="ml-auto flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !canSaveDraft ||
+                draftSaving ||
+                uploadingFiles ||
+                !hasUnsavedChanges
+              }
+              onClick={saveDraft}
+            >
+              Save now
+            </Button>
+            <Button
+              onClick={submit}
+              disabled={!canSubmit || submitting || uploadingFiles}
+            >
+              {submitting ? "Submitting..." : "Submit response"}
+            </Button>
+          </div>
         </div>
       )}
-      <div className="flex justify-end gap-3">
-        {review ? (
-          <>
-            <Button variant="destructive" onClick={() => onReview?.("reject")}>Reject</Button>
-            <Button onClick={() => onReview?.("accept")}>Approve</Button>
-          </>
-        ) : (
-          <Button
-            onClick={submit}
-            disabled={!canSubmit || submitting || uploadingFiles}
-          >
-            {submitting ? "Submitting..." : "Submit response"}
-          </Button>
-        )}
-      </div>
     </>
   );
 }

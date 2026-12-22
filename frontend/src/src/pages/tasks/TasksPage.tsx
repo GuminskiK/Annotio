@@ -22,6 +22,8 @@ const answerTypes: TaskAnswerType[] = [
   "file",
   "questionnaire",
   "annotation",
+  "box_annotation",
+  "range_annotation",
 ];
 
 export default function TasksPage() {

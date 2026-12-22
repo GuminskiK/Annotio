@@ -1,5 +1,5 @@
 import axios from "axios";
-import { uploadTaskFile, type TaskAnswerType, type UploadFileIdentity } from "@/api/tasks";
+import { uploadTaskFile, type TaskAnswerType, type TaskContentType, type TaskResource, type UploadFileIdentity } from "@/api/tasks";
 
 export const answerTypes: TaskAnswerType[] = [
   "text",
@@ -7,8 +7,19 @@ export const answerTypes: TaskAnswerType[] = [
   "multiple_choice",
   "file",
   "questionnaire",
-  "annotation",
+  "box_annotation",
+  "range_annotation",
 ];
+export function answerTypeSupportsContent(answerType: string, contentType: string): boolean {
+  if (answerType === "annotation") return ["image", "audio", "video"].includes(contentType);
+  if (answerType === "box_annotation") return contentType === "image" || contentType === "video";
+  if (answerType === "range_annotation") return contentType === "audio" || contentType === "video";
+  return true;
+}
+
+export function answerTypesForContent(contentType: TaskContentType | string): TaskAnswerType[] {
+  return answerTypes.filter((type) => answerTypeSupportsContent(type, contentType));
+}
 export const questionTypes = ["text", "single_choice", "multiple_choice"] as const;
 export type QuestionType = (typeof questionTypes)[number];
 export type QuestionDraft = {
@@ -16,12 +27,15 @@ export type QuestionDraft = {
   prompt: string;
   answer_type: QuestionType;
   options: string;
+  referenceFile: SelectedFile | null;
+  sourceResource: TaskResource | null;
 };
 export type SelectedFile = { id: string; file: File };
 export type TaskUploadDraftEntry = UploadFileIdentity & {
   taskId: string;
   campaignId?: string;
   uploadToken: string;
+  questionKey?: string;
 };
 export type TaskUploadDraft = { version: 1; entries: TaskUploadDraftEntry[] };
 
@@ -42,6 +56,7 @@ function isTaskUploadDraft(value: unknown): value is TaskUploadDraft {
         typeof file.taskId === "string" &&
         file.taskId.length > 0 &&
         (file.campaignId === undefined || typeof file.campaignId === "string") &&
+        (file.questionKey === undefined || typeof file.questionKey === "string") &&
         typeof file.uploadToken === "string" &&
         file.uploadToken.length > 0 &&
         typeof file.name === "string" &&
@@ -131,6 +146,7 @@ export async function uploadDraftFiles(
         );
       },
       entry.uploadToken,
+      entry.questionKey,
     );
     completedBytes += file.size;
   }
@@ -156,6 +172,8 @@ export function createQuestion(): QuestionDraft {
     prompt: "",
     answer_type: "text",
     options: "",
+    referenceFile: null,
+    sourceResource: null,
   };
 }
 

@@ -16,14 +16,17 @@ def _validate_task_definition(task: TaskCreate) -> None:
             "Questionnaire content and response types must be used together"
         )
 
-    if task.task_answer_type == TaskAnswerType.ANNOTATION:
-        if task.task_content_type not in {
-            TaskContentType.IMAGE,
-            TaskContentType.AUDIO,
-            TaskContentType.VIDEO,
-        }:
+    annotation_content_types = {
+        TaskAnswerType.ANNOTATION: {
+            TaskContentType.IMAGE, TaskContentType.AUDIO, TaskContentType.VIDEO,
+        },
+        TaskAnswerType.BOX_ANNOTATION: {TaskContentType.IMAGE, TaskContentType.VIDEO},
+        TaskAnswerType.RANGE_ANNOTATION: {TaskContentType.AUDIO, TaskContentType.VIDEO},
+    }
+    if task.task_answer_type in annotation_content_types:
+        if task.task_content_type not in annotation_content_types[task.task_answer_type]:
             raise BadRequestException(
-                "Annotation tasks require image, audio, or video content"
+                "The annotation response type is incompatible with the content type"
             )
         labels = task.data_json.get("annotation_labels")
         if (

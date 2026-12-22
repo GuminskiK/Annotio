@@ -38,7 +38,7 @@ export function CampaignAuditors({ campaign, auditors, auditorUsername, setAudit
           </form>
         )}
         {auditors.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No auditors have been assigned to this campaign yet.</p>
+          <p className="text-sm text-muted-foreground text-left">No auditors have been assigned to this campaign yet.</p>
         ) : (
           <ul className="space-y-2">
             {auditors.map((auditor) => (

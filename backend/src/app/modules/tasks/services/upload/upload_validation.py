@@ -22,6 +22,18 @@ from src.app.modules.tasks.services.task.task_definition import _task_resource_t
 from src.app.modules.tasks.services.upload.upload_status import UPLOAD_PENDING
 
 
+def _validate_resource_question(task: Task, question_key: str | None) -> None:
+    if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE:
+        questions = task.data_json.get("questions", [])
+        if not question_key or not any(
+            isinstance(question, dict) and question.get("id") == question_key
+            for question in questions
+        ):
+            raise BadRequestException("A valid questionnaire question is required")
+    elif question_key is not None:
+        raise BadRequestException("Only questionnaire resources may have a question key")
+
+
 async def _get_task_for_upload(
     session: AsyncSession,
     upload: FileUploadSession,
@@ -38,6 +50,7 @@ async def _get_task_for_upload(
         task = result.one_or_none()
         if task is None:
             raise HTTPException(status_code=404, detail="Upload target not found")
+        _validate_resource_question(task, upload.question_key)
         if task.task_content_type == TaskContentType.TEXT:
             raise BadRequestException("Text tasks do not accept resource files")
         if not _task_resource_type_matches(
@@ -79,7 +92,6 @@ async def _get_task_for_upload(
     task = task_result.one_or_none()
     if task is None:
         raise HTTPException(status_code=404, detail="Upload target not found")
-
     if upload.question_key == "answer":
         if task.task_answer_type != TaskAnswerType.FILE:
             raise BadRequestException("This task does not accept file answers")
@@ -128,6 +140,7 @@ async def _validate_new_target(
         task = result.one_or_none()
         if task is None:
             raise HTTPException(status_code=404, detail="Upload target not found")
+        _validate_resource_question(task, request.question_key)
         if task.task_content_type == TaskContentType.TEXT:
             raise BadRequestException("Text tasks do not accept resource files")
         if not _task_resource_type_matches(task.task_content_type, content_type):
@@ -149,15 +162,15 @@ async def _validate_new_target(
             )
         )
         pending = list(pending_result.all())
-        max_files = (
-            1
-            if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE
-            else settings.MAX_TASK_UPLOAD_FILES
-        )
+        max_files = settings.MAX_TASK_UPLOAD_FILES
         if len(resources) + len(pending) >= max_files:
             raise BadRequestException(
                 f"A task may have at most {max_files} input files"
             )
+        if task.task_answer_type == TaskAnswerType.QUESTIONNAIRE and any(
+            item.question_key == request.question_key for item in [*resources, *pending]
+        ):
+            raise BadRequestException("Each question may have at most one reference file")
         used_bytes = 0
         for resource in resources:
             resource_size = resource.size_bytes

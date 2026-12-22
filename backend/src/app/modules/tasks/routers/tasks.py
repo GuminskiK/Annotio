@@ -116,6 +116,7 @@ async def get_task_resources(
     return [
         TaskResourceRead(
             id=resource.id,
+            question_key=resource.question_key,
             original_name=resource.original_name,
             content_type=resource.content_type,
             size_bytes=resource.size_bytes,

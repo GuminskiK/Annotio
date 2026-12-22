@@ -2,56 +2,20 @@ import type { Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createQuestion, questionTypes, type QuestionDraft, type SelectedFile } from "./taskWizardHelpers";
+import { TaskFilePicker } from "./TaskFilePicker";
+import { TaskWizardSelect } from "./TaskWizardSelect";
+import { createQuestion, questionTypes, type QuestionDraft } from "./taskWizardHelpers";
 
 type Props = {
-  files: SelectedFile[];
-  setFiles: Dispatch<SetStateAction<SelectedFile[]>>;
   questions: QuestionDraft[];
   setQuestions: Dispatch<SetStateAction<QuestionDraft[]>>;
-  updateQuestion: (id: string, key: keyof QuestionDraft, value: string) => void;
+  updateQuestion: (id: string, key: "prompt" | "answer_type" | "options", value: string) => void;
   uploading: boolean;
 };
 
-export function TaskQuestionnaireFields({ files, setFiles, questions, setQuestions, updateQuestion, uploading }: Props) {
+export function TaskQuestionnaireFields({ questions, setQuestions, updateQuestion, uploading }: Props) {
   return (
     <section className="space-y-4 rounded-lg border p-4">
-      <div className="space-y-2">
-        <Label>Reference image or video (optional)</Label>
-        <Input
-          type="file"
-          accept="image/*,video/*"
-          disabled={uploading}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            setFiles(
-              file
-                ? [{ id: crypto.randomUUID(), file }]
-                : [],
-            );
-            event.currentTarget.value = "";
-          }}
-        />
-        {files.map(({ id, file }) => (
-          <div
-            key={id}
-            className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
-          >
-            <span className="min-w-0 truncate">
-              {file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={uploading}
-              onClick={() => setFiles([])}
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
-      </div>
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-medium">Question and response blocks</h2>
         <Button type="button" variant="outline" disabled={uploading} onClick={() => setQuestions((items) => [...items, createQuestion()])}>
@@ -80,13 +44,59 @@ export function TaskQuestionnaireFields({ files, setFiles, questions, setQuestio
             onChange={(event) => updateQuestion(question.id, "prompt", event.target.value)}
             required
           />
-          <select
-            className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+          <div className="space-y-2">
+            <Label>Reference image or video (optional)</Label>
+            <TaskFilePicker
+              accept="image/*,video/*"
+              ariaLabel={`Choose reference file for question ${index + 1}`}
+              disabled={uploading}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) {
+                  const referenceFile = { id: crypto.randomUUID(), file };
+                  setQuestions((items) => items.map((item) =>
+                    item.id === question.id
+                      ? { ...item, referenceFile, sourceResource: null }
+                      : item,
+                  ));
+                }
+                event.currentTarget.value = "";
+              }}
+            />
+            {(question.referenceFile || question.sourceResource) && (
+              <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
+                <span className="min-w-0 truncate">
+                  {question.referenceFile?.file.name ?? question.sourceResource?.original_name}
+                  {question.referenceFile && (
+                    <> · {(question.referenceFile.file.size / (1024 * 1024)).toFixed(1)} MB</>
+                  )}
+                  {typeof question.sourceResource?.size_bytes === "number" && (
+                    <> · {(question.sourceResource.size_bytes / (1024 * 1024)).toFixed(1)} MB</>
+                  )}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Remove reference file for question ${index + 1}`}
+                  disabled={uploading}
+                  onClick={() => setQuestions((items) => items.map((item) =>
+                    item.id === question.id
+                      ? { ...item, referenceFile: null, sourceResource: null }
+                      : item,
+                  ))}
+                >
+                  Remove
+                </Button>
+              </div>
+            )}
+          </div>
+          <TaskWizardSelect
+            aria-label={`Question ${index + 1} response type`}
             value={question.answer_type}
-            onChange={(event) => updateQuestion(question.id, "answer_type", event.target.value)}
-          >
-            {questionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-          </select>
+            onValueChange={(value) => updateQuestion(question.id, "answer_type", value)}
+            options={questionTypes.map((type) => ({ value: type, label: type }))}
+          />
           {(question.answer_type === "single_choice" || question.answer_type === "multiple_choice") && (
             <textarea
               className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"

@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { AssignmentView } from "@/api/tasks";
+import { isAnnotationAnswer } from "@/api/annotations";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -16,7 +17,7 @@ export function AssignmentContent({ view, instruction, mediaIndex, setMediaIndex
       <CardHeader><CardTitle>Task content</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <p className="whitespace-pre-wrap text-base">{instruction || "No additional instructions."}</p>
-        {view.task_answer_type !== "annotation" &&
+        {!isAnnotationAnswer(view.task_answer_type) &&
           view.task_content_type === "image" &&
           view.resource_files.length > 0 && (
             <div className="space-y-3">
@@ -36,12 +37,12 @@ export function AssignmentContent({ view, instruction, mediaIndex, setMediaIndex
               )}
             </div>
           )}
-        {view.task_answer_type !== "annotation" &&
+        {!isAnnotationAnswer(view.task_answer_type) &&
           view.task_content_type === "video" &&
           view.resource_files.map((file) => (
             <video key={file.id} className="max-h-[28rem] w-full rounded-lg bg-black" controls preload="metadata" src={file.url} />
           ))}
-        {view.task_answer_type !== "annotation" &&
+        {!isAnnotationAnswer(view.task_answer_type) &&
           view.task_content_type === "audio" &&
           view.resource_files.map((file) => (
             <div key={file.id} className="space-y-1">

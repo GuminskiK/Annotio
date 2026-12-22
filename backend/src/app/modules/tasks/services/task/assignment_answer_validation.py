@@ -126,6 +126,15 @@ async def _validate_assignment_answer(
                 )
             item_ids.add(item_id)
 
+            if (
+                task.task_answer_type == TaskAnswerType.BOX_ANNOTATION
+                and kind not in {"image_box", "video_track"}
+            ) or (
+                task.task_answer_type == TaskAnswerType.RANGE_ANNOTATION
+                and kind not in {"audio_region", "video_region"}
+            ):
+                raise BadRequestException("Annotation kind does not match the response type")
+
             if kind == "image_box":
                 if task.task_content_type != TaskContentType.IMAGE or not valid_box(
                     item.get("box")
@@ -139,12 +148,14 @@ async def _validate_assignment_answer(
                 )
                 start = item.get("start_seconds")
                 end = item.get("end_seconds")
+                text = item.get("text")
                 if (
                     task.task_content_type != expected_content_type
                     or not valid_number(start)
                     or not valid_number(end)
                     or start < 0
                     or end <= start
+                    or ("text" in item and not isinstance(text, str))
                 ):
                     raise BadRequestException("Invalid media time range annotation")
             elif kind == "video_track":
@@ -183,7 +194,11 @@ async def _validate_assignment_answer(
             else:
                 raise BadRequestException("Unsupported annotation type")
 
-    if task.task_answer_type == TaskAnswerType.ANNOTATION:
+    if task.task_answer_type in {
+        TaskAnswerType.ANNOTATION,
+        TaskAnswerType.BOX_ANNOTATION,
+        TaskAnswerType.RANGE_ANNOTATION,
+    }:
         await validate_annotation(result_data_json.get("annotation"))
         return
 

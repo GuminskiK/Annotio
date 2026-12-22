@@ -28,8 +28,11 @@ backend/scripts/demo_media/
   samochod.mp4
 ```
 
-The image is reused by the photo questionnaire and image tasks, the audio file by both
-audio tasks, and the video by both video tasks. The script also creates a questionnaire
+The image is reused by the photo questionnaire and image tasks, the audio file by the
+audio tasks, and the video by the video tasks. The annotation examples cover image boxes,
+audio time ranges, and both video boxes and time ranges; range annotations can include
+text. Older demo annotation tasks remain unchanged when re-seeding so their existing
+answers remain readable. The script also creates a questionnaire
 without media. If a preferred filename is absent, it reuses the first alphabetically
 sorted file of that media type. Missing media types are skipped with a message; add the
 files and run the seed again to create those tasks. All these tasks are added to the

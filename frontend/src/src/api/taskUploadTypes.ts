@@ -14,7 +14,7 @@ export type UploadResult = {
 };
 
 export type UploadTarget =
-  | { purpose: "task_resource"; task_id: string }
+  | { purpose: "task_resource"; task_id: string; question_key?: string }
   | {
       purpose: "assignment_response";
       assignment_id: string;

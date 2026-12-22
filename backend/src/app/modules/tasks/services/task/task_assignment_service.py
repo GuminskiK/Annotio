@@ -210,6 +210,7 @@ async def fetch_task_assignment_view(
         resource_files=[
             TaskResourceView(
                 id=resource.id,
+                question_key=resource.question_key,
                 original_name=resource.original_name,
                 content_type=resource.content_type,
                 url=f"/api/task_assignments/{assignment.id}/files/{resource.id}",

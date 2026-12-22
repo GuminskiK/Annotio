@@ -113,7 +113,9 @@ a new URL does not itself guarantee that a browser resumes an existing download.
 In the task wizard, selected files remain in the browser until task creation is
 submitted. Removing a selected file therefore does not leave an object in
 SeaweedFS. Questionnaire tasks pair the `QUESTIONNAIRE` content and response
-types, and may include one optional image or video as reference media. Other
+types, and each question may include one optional image or video as reference
+media. Task-resource uploads for questionnaires must include the corresponding
+`question_key`; their resources retain this association when copied. Other
 media task types can queue multiple input files.
 
 File access routes continue to authorize the user and write access logs, then
@@ -189,17 +191,22 @@ external services, backups, or logs.
 
 ## Media annotations
 
-Tasks with the `ANNOTATION` answer type require image, audio, or video media and
-1-100 unique labels in `data_json.annotation_labels`. Image annotations are
-normalized rectangles; audio and video annotations can label time ranges. Video
-also supports manually placed rectangle keyframes with `hold` or `linear`
-interpolation—there is no automatic object tracking.
+Tasks with `BOX_ANNOTATION` responses accept image or video media;
+`RANGE_ANNOTATION` responses accept audio or video media. Both require 1-100
+unique labels in `data_json.annotation_labels`. Image boxes are normalized
+rectangles. Audio and video ranges may include optional `text` for transcription.
+Video boxes use manually placed keyframes with `hold` or `linear`
+interpolation—there is no automatic object tracking. Existing `ANNOTATION`
+tasks remain supported, including video tasks containing both kinds.
 
 The browser submits the versioned document under
 `TaskAssignment.result_data_json.annotation`. Each item references the existing
 task resource by ID; media bytes remain in SeaweedFS and are not duplicated in
 the answer. Auditors review the submitted result using the same media and
 annotation view as the worker.
+
+The following examples illustrate different item types; each task uses only
+items compatible with its media and response type.
 
 ```json
 {
@@ -218,7 +225,8 @@ annotation view as the worker.
       "kind": "audio_region",
       "label": "Speech",
       "start_seconds": 1.25,
-      "end_seconds": 3.5
+      "end_seconds": 3.5,
+      "text": "Transcribed speech"
     },
     {
       "id": "video-track-id",

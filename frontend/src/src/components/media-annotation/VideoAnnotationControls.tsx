@@ -5,10 +5,11 @@ import { TimeRangeTimeline } from "./TimeRangeTimeline";
 type VideoItem = VideoRegionAnnotation | VideoTrackAnnotation;
 
 export function VideoAnnotationControls({
-  resourceId, items, tracks, regions, label, duration, currentTime, readOnly,
+  resourceId, mode, items, tracks, regions, label, duration, currentTime, readOnly,
   selectedTrackId, selectedTrack, interpolation, setSelectedTrackId, setInterpolation, onChange,
 }: {
   resourceId: string;
+  mode: "box" | "range" | "both";
   items: VideoItem[];
   tracks: VideoTrackAnnotation[];
   regions: VideoRegionAnnotation[];
@@ -29,7 +30,7 @@ export function VideoAnnotationControls({
         <span className="text-muted-foreground">
           {currentTime.toFixed(2)} / {duration ? duration.toFixed(2) : "—"} s
         </span>
-        {!readOnly && (
+        {!readOnly && mode !== "range" && (
           <>
             <label className="flex items-center gap-2">
               Track
@@ -86,7 +87,7 @@ export function VideoAnnotationControls({
           </>
         )}
       </div>
-      <section className="space-y-2 rounded-md border p-3">
+      {mode !== "box" && <section className="space-y-2 rounded-md border p-3">
         {!readOnly && <h3 className="text-sm font-medium">Label a time range</h3>}
         <TimeRangeTimeline
           resourceId={resourceId}
@@ -105,8 +106,8 @@ export function VideoAnnotationControls({
             ])
           }
         />
-      </section>
-      {tracks.length > 0 && (
+      </section>}
+      {mode !== "range" && tracks.length > 0 && (
         <ul className="space-y-2">
           {tracks.map((track) => (
             <li key={track.id} className="flex items-center justify-between rounded border px-3 py-2 text-sm">
@@ -134,7 +135,7 @@ export function VideoAnnotationControls({
           ))}
         </ul>
       )}
-      {!readOnly && (
+      {!readOnly && mode !== "range" && (
         <p className="text-xs text-muted-foreground">
           Pause the video on a frame and draw a box. Add boxes for the same track at later points to create keyframes.
           Intermediate boxes are held or linearly interpolated; no automatic object tracking is performed.

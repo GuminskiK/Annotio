@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getCampaign, getMyCampaigns, type Campaign } from "@/api/campaigns";
+import { isAnnotationAnswer } from "@/api/annotations";
 import { useAuth } from "@/context/AuthContext";
 import {
   deactivateTask,
@@ -10,7 +11,7 @@ import {
 } from "@/api/tasks";
 import {
   taskUploadDraftStorageKey,
-  createQuestion,
+  answerTypeSupportsContent, createQuestion,
   type SelectedFile, type QuestionDraft,
 } from "./taskWizardHelpers";
 import { useTaskUploadRecovery } from "./useTaskUploadRecovery";
@@ -38,7 +39,7 @@ export function useTaskWizard() {
   const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState({
     campaign_id: searchParams.get("campaign_id") || "",
-    reward: "",
+    reward: "1",
     time_limit_minutes: "30",
     required_assignments: "1",
     max_assignments_per_worker: "1",
@@ -93,20 +94,24 @@ export function useTaskWizard() {
             sourceTask.max_assignments_per_worker ?? 1,
           ),
           task_content_type: sourceTask.task_content_type,
-          task_answer_type: sourceTask.task_answer_type,
+          task_answer_type: sourceTask.task_answer_type === "annotation" && sourceTask.task_content_type !== "video"
+            ? sourceTask.task_content_type === "audio" ? "range_annotation" : "box_annotation"
+            : sourceTask.task_answer_type,
           instruction: String(sourceTask.data_json.instruction || ""),
           options:
-            sourceTask.task_answer_type === "annotation"
+            isAnnotationAnswer(sourceTask.task_answer_type)
               ? (sourceTask.data_json.annotation_labels || []).join("\n")
               : sourceChoiceOptions,
         }));
         setQuestions(
           sourceQuestionnaire && sourceQuestions.length > 0
             ? sourceQuestions.map((question) => ({
-              id: crypto.randomUUID(),
+              id: question.id,
               prompt: question.prompt,
               answer_type: question.answer_type,
               options: question.options?.join("\n") || "",
+              referenceFile: null,
+              sourceResource: resources.find((resource) => resource.question_key === question.id) || null,
             }))
             : [createQuestion()],
         );
@@ -175,7 +180,9 @@ export function useTaskWizard() {
           ? "questionnaire"
           : current.task_answer_type === "questionnaire"
             ? "text"
-            : current.task_answer_type,
+            : answerTypeSupportsContent(current.task_answer_type, contentType)
+              ? current.task_answer_type
+              : "text",
     }));
     setFiles([]);
     setBulkMode(false);
@@ -203,7 +210,7 @@ export function useTaskWizard() {
     );
   };
 
-  const updateQuestion = (id: string, key: keyof QuestionDraft, value: string) =>
+  const updateQuestion = (id: string, key: "prompt" | "answer_type" | "options", value: string) =>
     setQuestions((current) =>
       current.map((question) =>
         question.id === id ? { ...question, [key]: value } : question,

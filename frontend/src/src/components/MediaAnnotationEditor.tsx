@@ -3,7 +3,7 @@ import type {
   AudioRegionAnnotation, ImageBoxAnnotation, MediaAnnotation,
   MediaAnnotationDocument, VideoRegionAnnotation, VideoTrackAnnotation,
 } from "@/api/annotations";
-import type { TaskContentType } from "@/api/tasks";
+import type { TaskAnswerType, TaskContentType } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
 import { AudioRegionEditor } from "./media-annotation/AudioRegionEditor";
 import { ImageBoxEditor } from "./media-annotation/ImageBoxEditor";
@@ -12,6 +12,7 @@ import type { Resource } from "./media-annotation/types";
 
 type MediaAnnotationEditorProps = {
   contentType: TaskContentType;
+  answerType: TaskAnswerType;
   resources: Resource[];
   labels: string[];
   value: MediaAnnotationDocument | undefined;
@@ -23,6 +24,7 @@ const emptyDocument: MediaAnnotationDocument = { version: 1, items: [] };
 
 export default function MediaAnnotationEditor({
   contentType,
+  answerType,
   resources,
   labels,
   value,
@@ -122,6 +124,7 @@ export default function MediaAnnotationEditor({
       {contentType === "video" && (
         <VideoEditor
           key={resource.id}
+          mode={answerType === "box_annotation" ? "box" : answerType === "range_annotation" ? "range" : "both"}
           resource={resource}
           items={resourceItems.filter(
             (item): item is VideoRegionAnnotation | VideoTrackAnnotation =>

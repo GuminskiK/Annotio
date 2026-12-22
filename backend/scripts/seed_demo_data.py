@@ -55,6 +55,11 @@ _REQUESTER_EMAIL = "annotio_demo_requester@annotio.local"
 _AUDITOR_EMAIL = "annotio_demo_auditor@annotio.local"
 _INITIAL_REQUESTER_BALANCE = Decimal("100.00")
 _INITIAL_AUDITOR_BALANCE = Decimal("20.00")
+_LEGACY_ANNOTATION_TASK_NAMES = (
+    "annotation-image",
+    "annotation-audio",
+    "annotation-video",
+)
 DEMO_MEDIA_DIR = Path(__file__).resolve().parent / "demo_media"
 _RETENTION_DEMO_IMAGE = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
@@ -71,6 +76,7 @@ class TaskSpec(TypedDict):
     data_json: NotRequired[dict[str, Any]]
     media_kind: NotRequired[str]
     media_prefix: NotRequired[str]
+    media_question_key: NotRequired[str]
 
 
 def _demo_id(name: str) -> UUID:
@@ -259,6 +265,7 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
         "options": [],
         "media_kind": "image",
         "media_prefix": "image",
+        "media_question_key": "horse-count",
         "data_json": {
             "questions": [
                 {
@@ -301,10 +308,10 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
         "media_prefix": "samochod",
     },
     {
-        "name": "annotation-image",
+        "name": "annotation-image-box",
         "instruction": "Zaznacz wszystkie konie widoczne na zdjęciu.",
         "reward": Decimal("1.00"),
-        "answer_type": TaskAnswerType.ANNOTATION,
+        "answer_type": TaskAnswerType.BOX_ANNOTATION,
         "options": [],
         "content_type": TaskContentType.IMAGE,
         "media_kind": "image",
@@ -315,26 +322,44 @@ _ACTIVE_TASKS: tuple[TaskSpec, ...] = (
         },
     },
     {
-        "name": "annotation-audio",
-        "instruction": "Zapisz słowa, które słyszysz w nagraniu.",
+        "name": "annotation-audio-range",
+        "instruction": "Zaznacz przedziały z mową i zapisz usłyszane słowa.",
         "reward": Decimal("1.00"),
-        "answer_type": TaskAnswerType.TEXT,
+        "answer_type": TaskAnswerType.RANGE_ANNOTATION,
         "options": [],
         "content_type": TaskContentType.AUDIO,
         "media_kind": "audio",
         "media_prefix": "sound",
+        "data_json": {
+            "instruction": "Zaznacz przedziały z mową i zapisz usłyszane słowa.",
+            "annotation_labels": ["Mowa"],
+        },
     },
     {
-        "name": "annotation-video",
+        "name": "annotation-video-box",
         "instruction": "Zaznacz samochód widoczny na filmie.",
         "reward": Decimal("1.00"),
-        "answer_type": TaskAnswerType.ANNOTATION,
+        "answer_type": TaskAnswerType.BOX_ANNOTATION,
         "options": [],
         "content_type": TaskContentType.VIDEO,
         "media_kind": "video",
         "media_prefix": "samochod",
         "data_json": {
             "instruction": "Zaznacz samochód widoczny na filmie.",
+            "annotation_labels": ["Samochód"],
+        },
+    },
+    {
+        "name": "annotation-video-range",
+        "instruction": "Zaznacz przedziały z widocznym samochodem i opisz je.",
+        "reward": Decimal("1.00"),
+        "answer_type": TaskAnswerType.RANGE_ANNOTATION,
+        "options": [],
+        "content_type": TaskContentType.VIDEO,
+        "media_kind": "video",
+        "media_prefix": "samochod",
+        "data_json": {
+            "instruction": "Zaznacz przedziały z widocznym samochodem i opisz je.",
             "annotation_labels": ["Samochód"],
         },
     },
@@ -435,10 +460,14 @@ async def _ensure_resource_file(
     retention_period: datetime | None = None,
     source_path: Path | None = None,
     content_type: str = "image/png",
+    question_key: str | None = None,
 ) -> ResourceFile:
     file_id = _demo_id(f"resource/{name}")
     file = await session.get(ResourceFile, file_id)
     if file is not None:
+        if file.question_key != question_key:
+            file.question_key = question_key
+            session.add(file)
         return file
 
     if source_path is None:
@@ -461,6 +490,7 @@ async def _ensure_resource_file(
     file = ResourceFile(
         id=file_id,
         task_id=task_id,
+        question_key=question_key,
         storage_path=storage_path,
         original_name=filename,
         content_type=content_type,
@@ -783,6 +813,12 @@ async def seed_demo_data(
         (spec["reward"] for spec in active_task_specs),
         start=Decimal(0),
     )
+    for name in _LEGACY_ANNOTATION_TASK_NAMES:
+        legacy_task = await session.get(Task, _demo_id(f"task/{name}"))
+        if legacy_task is not None:
+            if legacy_task.campaign_id != _demo_id("campaign/active"):
+                raise RuntimeError(f"Demo task {name} belongs to a different campaign.")
+            total_budget += legacy_task.reward * legacy_task.required_assignments
     active_campaign = await _ensure_campaign(
         session,
         name="active",
@@ -834,6 +870,7 @@ async def seed_demo_data(
                 filename=source_path.name,
                 source_path=source_path,
                 content_type=content_type,
+                question_key=spec.get("media_question_key"),
             )
     await _ensure_task(
         session,

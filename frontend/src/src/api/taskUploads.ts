@@ -162,10 +162,11 @@ export async function uploadTaskFile(
   file: File,
   onProgress?: (percentage: number) => void,
   uploadToken?: string,
+  questionKey?: string,
 ): Promise<UploadResult> {
   return uploadResumableFile(
     file,
-    { purpose: "task_resource", task_id: taskId },
+    { purpose: "task_resource", task_id: taskId, ...(questionKey ? { question_key: questionKey } : {}) },
     onProgress,
     false,
     true,
@@ -177,10 +178,12 @@ export async function clearTaskFileUploadState(
   taskId: string,
   file: UploadFileIdentity,
   uploadToken?: string,
+  questionKey?: string,
 ): Promise<void> {
   const fingerprintKey = await uploadKey(file, {
     purpose: "task_resource",
     task_id: taskId,
+    ...(questionKey ? { question_key: questionKey } : {}),
   }, uploadToken);
   const clientUploadId = localStorage.getItem(fingerprintKey);
   localStorage.removeItem(fingerprintKey);

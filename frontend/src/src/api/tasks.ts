@@ -154,6 +154,7 @@ export function downloadExportJob(jobId: string): void {
 export async function createTask(
   payload: Omit<Task, "id" | "owner_id" | "active"> & {
     source_task_id?: string;
+    source_resource_ids?: string[];
   },
 ): Promise<Task> {
   const response = await api.post("/api/tasks", payload);
