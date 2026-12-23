@@ -185,11 +185,6 @@ export function ImageBoxEditor({
           ))}
         </ul>
       )}
-      {!readOnly && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Drag on the image to draw a rectangle. Drag an existing rectangle to move it.
-        </p>
-      )}
     </div>
   );
 }

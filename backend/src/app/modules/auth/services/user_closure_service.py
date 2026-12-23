@@ -17,8 +17,10 @@ from src.app.modules.auth.models.Users import (
 from src.app.modules.finance.models.Wallet import Wallet
 
 from src.app.modules.auth.services.user_service_common import (
-    _revoke_user_access,
     _user_read_with_plaintext_email,
+)
+from src.app.modules.monitoring.services.privacy_anonymization import (
+    pseudonymize_account,
 )
 
 logger = get_logger(__name__)
@@ -110,8 +112,13 @@ async def remove_user(
                 retained,
                 f"Pause closing account campaign {campaign.id}",
             )
+    await pseudonymize_account(
+        session,
+        redis_client,
+        user,
+        datetime.now(timezone.utc),
+    )
     await session.commit()
-    await _revoke_user_access(session, redis_client, user)
 
     logger.info("user_deletion_requested", user_id=str(user.id))
     return _user_read_with_plaintext_email(user)

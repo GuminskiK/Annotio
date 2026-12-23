@@ -34,6 +34,8 @@ import MyTasksPage from './pages/tasks/MyTasksPage.tsx';
 import TaskDetailsPage from './pages/tasks/TaskDetailsPage.tsx';
 import AdminMonitoring from './pages/dashboard/Admin/AdminMonitoring.tsx';
 import AdminRanking from './pages/dashboard/Admin/AdminRanking.tsx';
+import AdminDisputes from './pages/dashboard/Admin/AdminDisputes.tsx';
+import AdminDisputeReview from './pages/dashboard/Admin/AdminDisputeReview.tsx';
 import WalletPage from './pages/finance/WalletPage.tsx';
 import AssignmentsPage from './pages/assignments/AssignmentsPage.tsx';
 import AuditorReviewQueuePage from './pages/tasks/AuditorReviewQueuePage.tsx';
@@ -92,6 +94,8 @@ const App = () => {
               <Route path="monitoring" element={<AdminMonitoring />} />
               <Route path="privacy" element={<AdminPrivacy />} />
               <Route path="ranking" element={<AdminRanking />} />
+              <Route path="disputes" element={<AdminDisputes />} />
+              <Route path="disputes/:assignmentId" element={<AdminDisputeReview />} />
             </Route>
 
             <Route path="/user" element={<UserProfile />}>

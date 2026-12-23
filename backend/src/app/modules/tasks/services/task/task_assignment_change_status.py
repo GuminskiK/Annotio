@@ -9,6 +9,7 @@ from src.app.core.exceptions import (
 )
 from src.app.core.logger import get_logger
 from src.app.core.system_account import SYSTEM_USER_ID
+from src.app.modules.audit.models.AuditEntry import AuditEntry, DecisionType
 from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.audit.services.quality_metric_service import (
     update_quality_metric_for_assignment,
@@ -60,14 +61,27 @@ async def accept_task_assignment(
 async def reject_task_assignment(
     session: AsyncSession,
     assignment_id: UUID,
+    auditor_id: UUID,
+    reason: str,
 ) -> TaskAssignment:
 
     assignment = await change_status(
         session=session,
         assignment_id=assignment_id,
         old_status=TaskAssignmentStatus.SUBMITTED,
-        new_status=TaskAssignmentStatus.REJECTED_PENDING
+        new_status=TaskAssignmentStatus.REJECTED_PENDING,
+        commit=False,
     )
+    session.add(
+        AuditEntry(
+            assignment_id=assignment.id,
+            auditor_id=auditor_id,
+            decision=DecisionType.REJECT,
+            reason=reason,
+        )
+    )
+    await session.commit()
+    await session.refresh(assignment)
     logger.info(
         "task_assignment_rejection_pending",
         assignment_id=str(assignment.id),

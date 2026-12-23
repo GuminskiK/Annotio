@@ -15,10 +15,8 @@ from src.app.core.system_account import SYSTEM_USER_ID
 from src.app.modules.audit.models.AuditEntry import AuditEntry
 from src.app.modules.audit.models.Dispute import Dispute
 from src.app.modules.audit.models.QualityMetric import QualityMetric
-from src.app.modules.auth.models.APIKeys import APIKey
 from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.models.Users import User
-from src.app.modules.auth.services.session_service import deleteSession, getSessionsByUserId
 from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import Campaign, CampaignStatus
 from src.app.modules.campaigns.services.campaign_service import release_assignment_reserve_if_campaign_stopped
@@ -29,6 +27,9 @@ from src.app.modules.finance.models.Wallet import Wallet
 from src.app.modules.finance.services.system_wallet import transfer_wallet_to_system
 from src.app.modules.monitoring.models.AccessLog import AccessLog
 from src.app.modules.monitoring.models.StorageCleanup import StorageCleanup
+from src.app.modules.monitoring.services.privacy_anonymization import (
+    pseudonymize_account,
+)
 from src.app.modules.notifications.models.Notifications import Notification
 from src.app.modules.tasks.models.AssignmentResponseFile import AssignmentResponseFile
 from src.app.modules.tasks.models.ExportJob import ExportJob
@@ -38,6 +39,36 @@ from src.app.modules.tasks.models.TaskAssignments import TaskAssignment, TaskAss
 from src.app.modules.tasks.models.Tasks import Task
 
 logger = get_logger(__name__)
+
+
+async def notify_admins_account_closure_failure(
+    session: AsyncSession,
+    user_id: UUID,
+    error_type: str,
+) -> None:
+    message = f"Account closure for {user_id} failed: {error_type}. Review it in Privacy monitoring."
+    admin_result = await session.exec(
+        select(User.id).where(col(User.is_superuser).is_(True))
+    )
+    admin_ids = list(admin_result.all())
+    if not admin_ids:
+        logger.error("account_closure_alert_has_no_administrator", user_id=str(user_id))
+        return
+
+    existing_result = await session.exec(
+        select(Notification.recipient_user_id).where(
+            col(Notification.recipient_user_id).in_(admin_ids),
+            Notification.message == message,
+        )
+    )
+    existing_admin_ids = set(existing_result.all())
+
+    session.add_all([
+        Notification(recipient_user_id=admin_id, message=message)
+        for admin_id in admin_ids
+        if admin_id not in existing_admin_ids
+    ])
+    await session.commit()
 
 
 async def delete_unpublished_campaigns(
@@ -96,6 +127,14 @@ async def close_confirmed_account(session: AsyncSession, redis_client, user_id: 
         return False
     if user.id == SYSTEM_USER_ID or user.is_superuser:
         raise RuntimeError("System and administrator accounts cannot be closed")
+    if not user.is_anonymized:
+        await pseudonymize_account(
+            session,
+            redis_client,
+            user,
+            datetime.now(timezone.utc),
+        )
+        await session.commit()
 
     pending = await session.exec(
         select(PaymentOperation.id)
@@ -167,15 +206,6 @@ async def close_confirmed_account(session: AsyncSession, redis_client, user_id: 
         if job.storage_path:
             await object_storage.delete(job.storage_path)
         await session.delete(job)
-    if user.avatar_url:
-        await object_storage.delete(user.avatar_url)
-    for session_id in await getSessionsByUserId(redis_client, user_id):
-        await deleteSession(redis_client, session_id)
-    keys_result = await session.exec(select(APIKey).where(APIKey.user_id == user_id))
-    for api_key in keys_result.all():
-        await redis_client.delete(f"apikey:{api_key.hashed_key}")
-        await session.delete(api_key)
-
     await session.flush()
     campaigns = await delete_unpublished_campaigns(session, campaigns)
     transfer = await transfer_wallet_to_system(session, user_id)
@@ -260,9 +290,14 @@ async def close_confirmed_accounts(session: AsyncSession, redis_client) -> int:
         try:
             if await close_confirmed_account(session, redis_client, user_id):
                 closed += 1
-        except Exception:
+        except Exception as error:
             await session.rollback()
             logger.exception("account_closure_failed", user_id=str(user_id))
+            await notify_admins_account_closure_failure(
+                session,
+                user_id,
+                type(error).__name__,
+            )
             failed += 1
     if failed:
         raise RuntimeError(f"{failed} account closures failed")

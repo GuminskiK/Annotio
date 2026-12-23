@@ -127,14 +127,9 @@ export function TimeRangeTimeline({
         <span>0.00 s</span>
         <span>{duration ? `${duration.toFixed(2)} s` : "Loading duration..."}</span>
       </div>
-      {!readOnly && (
-        <p className="text-xs text-muted-foreground">
-          Drag across the timeline to add a range, then adjust its start and end times below.
-        </p>
-      )}
       {items.map((item) => (
         <div key={item.id} className="flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-sm">
-          <span className="min-w-24 flex-1">{item.label}</span>
+          <span className="min-w-24 flex-1 text-left pl-2">{item.label}</span>
           <label className="flex items-center gap-1 text-xs">
             Start
             <input
@@ -171,7 +166,6 @@ export function TimeRangeTimeline({
             </Button>
           )}
           <label className="w-full space-y-1 text-xs">
-            <span>Text / transcription</span>
             <textarea
               className="min-h-16 w-full rounded-md border bg-background p-2 text-sm"
               value={item.text ?? ""}

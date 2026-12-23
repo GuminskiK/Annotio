@@ -56,6 +56,33 @@ test("assignment displays each uploaded reference under its question", () => {
   const second = html.indexOf("2. Second");
   assert.ok(first >= 0 && first < html.indexOf('alt="one.png"') && html.indexOf('alt="one.png"') < second);
   assert.ok(second < html.indexOf('src="/two.mp4"'));
+  assert.doesNotMatch(html, /<p class="text-xs text-muted-foreground">text<\/p>/);
+});
+
+test("dispute review shows both reasons and separate resolution decisions", () => {
+  const view = {
+    assignment_id: "assignment", task_id: "task", status: "DISPUTED", expires_at: "",
+    task_content_type: "text", task_answer_type: "text",
+    data_json: { instruction: "Review this answer" },
+    resource_files: [], result_files: [],
+    result_data_json: { answer: "The submitted answer" },
+  };
+  const html = renderToStaticMarkup(createElement(TaskAssignmentSurface, {
+    view, review: true, onSubmit: async () => {},
+    disputeContext: {
+      rejectionReason: "The answer is incomplete.",
+      workerReason: "The answer meets the requirements.",
+    },
+    onResolveDispute: async () => {},
+  }));
+  assert.match(html, /The answer is incomplete\./);
+  assert.match(html, /The answer meets the requirements\./);
+  assert.match(html, /Uphold rejection/);
+  assert.match(html, /Accept worker appeal/);
+  assert.match(html, /The submitted answer/);
+  const reasonPosition = html.indexOf("The answer is incomplete.");
+  const taskContentPosition = html.indexOf("Review this answer");
+  assert.ok(reasonPosition >= 0 && reasonPosition < taskContentPosition);
 });
 
 test("upload recovery retains the question associated with each matched file", () => {

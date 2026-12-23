@@ -63,6 +63,12 @@ export default function AdminPanel() {
                         >
                             Ranking
                         </Button>
+                        <Button
+                            variant={isActive('disputes') ? 'default' : 'outline'}
+                            onClick={() => navigate('/admin/disputes')}
+                        >
+                            Disputes
+                        </Button>
                         <Button 
                             variant={isActive('monitoring') ? 'default' : 'outline'}
                             onClick={() => navigate('/admin/monitoring')}

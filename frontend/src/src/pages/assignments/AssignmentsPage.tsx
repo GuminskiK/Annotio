@@ -187,6 +187,12 @@ function AssignmentCard({
             {assignment.dispute_reason && <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{assignment.dispute_reason}</p>}
           </div>
         )}
+        {assignment.rejection_reason && (
+          <div className="rounded-md border bg-muted/30 p-3 text-sm">
+            <p className="font-medium">Auditor feedback</p>
+            <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{assignment.rejection_reason}</p>
+          </div>
+        )}
         {assignment.status === "REJECTED_PENDING" && (
           <div className="space-y-2 border-t pt-3">
             <label htmlFor={`dispute-${assignment.id}`} className="text-sm font-medium">Appeal reason</label>

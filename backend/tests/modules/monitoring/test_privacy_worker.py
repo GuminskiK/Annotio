@@ -440,10 +440,14 @@ async def test_account_request_pauses_campaign_and_retains_open_budget(
     await remove_user(fake_redis, db_session, requester_user.id)
     await db_session.refresh(campaign)
     await db_session.refresh(wallet)
+    await db_session.refresh(requester_user)
     assert campaign.status == CampaignStatus.PAUSED
     assert campaign.locked_budget == Decimal("2")
     assert wallet.locked_balance == Decimal("2")
     assert wallet.available_balance == Decimal("11")
+    assert requester_user.is_anonymized
+    assert requester_user.is_blocked
+    assert requester_user.username.startswith("deleted_")
 
 
 @pytest.mark.asyncio

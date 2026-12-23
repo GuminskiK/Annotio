@@ -1,15 +1,18 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body
 
-from src.app.core.exceptions import ForbiddenException
+from src.app.core.exceptions import BadRequestException, ForbiddenException
 from src.app.deps.dbs import db_session
 from src.app.deps.users import (
+    AdminUser,
     AuditorUser,
     CurrentUser,
     WorkerUser,
 )
 from src.app.modules.tasks.models.TaskAssignments import (
+    AdminDisputeQueueItem,
     AssignmentHistoryRead,
     AssignmentStats,
     AuditorReviewQueueItem,
@@ -22,14 +25,24 @@ from src.app.modules.tasks.models.TaskViews import (
     TaskAssignmentView,
     TaskReserveRequest,
 )
+from src.app.modules.tasks.routers.assignment_access import (
+    _active_assignment_expiry,
+    _require_assignment_access,
+)
+from src.app.modules.tasks.routers.assignment_files import (
+    router as assignment_files_router,
+)
 from src.app.modules.tasks.services.task.task_assignment_change_status import (
     accept_task_assignment,
     auditor_won_dispute,
     dispute_rejection,
     reject_task_assignment,
+    worker_won_dispute,
 )
 from src.app.modules.tasks.services.task.task_assignment_crud import (
     can_review_assignment,
+    fetch_admin_dispute,
+    fetch_admin_dispute_queue,
     fetch_auditor_review_queue,
     fetch_my_assignment_history,
     fetch_my_assignment_stats,
@@ -41,15 +54,6 @@ from src.app.modules.tasks.services.task.task_assignment_service import (
     reserve_task,
     save_task_assignment_draft,
     submit_task_assignment,
-)
-
-from src.app.modules.tasks.routers.assignment_access import (
-    _active_assignment_expiry,
-    _require_assignment_access,
-)
-
-from src.app.modules.tasks.routers.assignment_files import (
-    router as assignment_files_router,
 )
 
 router = APIRouter(prefix="/task_assignments", tags=["task_assignments"])
@@ -68,6 +72,42 @@ async def get_my_assignment_stats(session: db_session, user: WorkerUser):
 @router.get("/review-queue", response_model=list[AuditorReviewQueueItem])
 async def get_auditor_review_queue(session: db_session, user: AuditorUser):
     return await fetch_auditor_review_queue(session, user.user_id)
+
+
+@router.get(
+    "/admin-disputes",
+    response_model=list[AdminDisputeQueueItem],
+)
+async def get_admin_dispute_queue(session: db_session, _user: AdminUser):
+    return await fetch_admin_dispute_queue(session)
+
+
+@router.get(
+    "/admin-disputes/{assignment_id}",
+    response_model=AdminDisputeQueueItem,
+)
+async def get_admin_dispute(
+    session: db_session,
+    _user: AdminUser,
+    assignment_id: UUID,
+):
+    return await fetch_admin_dispute(session, assignment_id)
+
+
+@router.post(
+    "/admin-disputes/{assignment_id}/resolve",
+    response_model=TaskAssignmentRead,
+)
+async def resolve_admin_dispute(
+    session: db_session,
+    _user: AdminUser,
+    assignment_id: UUID,
+    decision: Literal["worker_won", "auditor_won"] = Body(..., embed=True),
+):
+    await fetch_admin_dispute(session, assignment_id)
+    if decision == "worker_won":
+        return await worker_won_dispute(session, assignment_id)
+    return await auditor_won_dispute(session, assignment_id)
 
 
 @router.get("/users/{user_id}", response_model=list[TaskAssignmentSafeRead])
@@ -156,14 +196,24 @@ async def post_accept_task_assignment(
 
 @router.post("/reject/{assignment_id}", response_model=TaskAssignmentRead)
 async def post_reject_task_assignment(
-    session: db_session, assignment_id: UUID, user: CurrentUser
+    session: db_session,
+    assignment_id: UUID,
+    user: CurrentUser,
+    reason: str = Body(..., embed=True, min_length=1, max_length=4000),
 ):
     assignment = await fetch_task_assignment_by_id(session, assignment_id)
     if not await can_review_assignment(
         session, assignment, user.user_id, user.roles, user.is_superuser
     ):
         raise ForbiddenException("You do not have permission to review this assignment")
-    return await reject_task_assignment(session, assignment_id)
+    if not reason.strip():
+        raise BadRequestException("A rejection reason is required")
+    return await reject_task_assignment(
+        session,
+        assignment_id,
+        user.user_id,
+        reason.strip(),
+    )
 
 
 @router.post("/dispute/{assignment_id}", response_model=TaskAssignmentRead)

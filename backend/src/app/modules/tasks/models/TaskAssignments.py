@@ -97,6 +97,7 @@ class AssignmentHistoryRead(SQLModel):
     reserved_at: datetime
     submitted_at: datetime | None
     rejected_at: datetime | None
+    rejection_reason: str | None
     dispute_id: uuid.UUID | None
     dispute_status: str | None
     dispute_reason: str | None
@@ -119,3 +120,13 @@ class AuditorReviewQueueItem(SQLModel):
     instruction: str
     submitted_at: datetime | None
     auto_accept_at: datetime | None
+
+
+class AdminDisputeQueueItem(SQLModel):
+    assignment_id: uuid.UUID
+    task_id: uuid.UUID
+    task_title: str
+    campaign_title: str
+    submitted_at: datetime | None
+    rejection_reason: str | None
+    worker_reason: str

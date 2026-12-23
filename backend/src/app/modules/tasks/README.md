@@ -167,6 +167,10 @@ backend.
 
 Users must explicitly confirm that remaining wallet balances will pass to the
 platform. The account is blocked and campaigns stop accepting new reservations.
+At confirmation, the account is pseudonymized immediately: active sessions,
+API keys, backup codes, avatar, quality metrics, private drafts, and direct file
+access links are removed or detached. Closed-account processing continues in
+the privacy worker until payments and campaign obligations settle.
 After pending payments and running exports settle, the privacy worker transfers
 available and locked balances separately, transfers published campaigns to a
 blocked technical account, and removes account identifiers and private drafts.

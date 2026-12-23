@@ -6,11 +6,13 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.app.core.exceptions import TaskAssignmentNotFoundException
 from src.app.core.logger import get_logger
-from src.app.modules.audit.models.Dispute import Dispute
+from src.app.modules.audit.models.AuditEntry import AuditEntry, DecisionType
+from src.app.modules.audit.models.Dispute import Dispute, DisputeStatus
 from src.app.modules.auth.models.Users import Role
 from src.app.modules.campaigns.models.CampaignAuditor import CampaignAuditor
 from src.app.modules.campaigns.models.Campaigns import Campaign
 from src.app.modules.tasks.models.TaskAssignments import (
+    AdminDisputeQueueItem,
     AssignmentHistoryRead,
     AssignmentStats,
     AuditorReviewQueueItem,
@@ -20,6 +22,82 @@ from src.app.modules.tasks.models.TaskAssignments import (
 from src.app.modules.tasks.models.Tasks import Task
 
 logger = get_logger(__name__)
+
+
+def _admin_dispute_query():
+    return (
+        select(Dispute, TaskAssignment, Task, Campaign)
+        .join(TaskAssignment, col(TaskAssignment.id) == col(Dispute.assignment_id))
+        .join(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .join(Campaign, col(Campaign.id) == col(Task.campaign_id))
+        .where(
+            Dispute.status == DisputeStatus.OPEN,
+            TaskAssignment.status == TaskAssignmentStatus.DISPUTED,
+        )
+    )
+
+
+def _admin_dispute_queue_item(
+    row: tuple[Dispute, TaskAssignment, Task, Campaign],
+    rejection_reason: str | None,
+) -> AdminDisputeQueueItem:
+    _, assignment, task, campaign = row
+    return AdminDisputeQueueItem(
+        assignment_id=assignment.id,
+        task_id=task.id,
+        task_title=(
+            assignment.task_title
+            or str(task.data_json.get("instruction") or "Task bez tytułu")
+        ),
+        campaign_title=campaign.title,
+        submitted_at=assignment.submitted_at,
+        rejection_reason=rejection_reason,
+        worker_reason=row[0].worker_reason,
+    )
+
+
+async def fetch_admin_dispute_queue(
+    session: AsyncSession,
+) -> list[AdminDisputeQueueItem]:
+    result = await session.exec(
+        _admin_dispute_query().order_by(col(TaskAssignment.reserved_at).asc())
+    )
+    rows = result.all()
+    assignment_ids = [row[1].id for row in rows]
+    if not assignment_ids:
+        return []
+    reasons_result = await session.exec(
+        select(AuditEntry.assignment_id, AuditEntry.reason).where(
+            col(AuditEntry.assignment_id).in_(assignment_ids),
+            AuditEntry.decision == DecisionType.REJECT,
+        )
+    )
+    rejection_reasons = {
+        assignment_id: reason for assignment_id, reason in reasons_result.all()
+    }
+    return [
+        _admin_dispute_queue_item(row, rejection_reasons.get(row[1].id))
+        for row in rows
+    ]
+
+
+async def fetch_admin_dispute(
+    session: AsyncSession,
+    assignment_id: UUID,
+) -> AdminDisputeQueueItem:
+    result = await session.exec(
+        _admin_dispute_query().where(TaskAssignment.id == assignment_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise TaskAssignmentNotFoundException()
+    reason_result = await session.exec(
+        select(AuditEntry.reason).where(
+            AuditEntry.assignment_id == assignment_id,
+            AuditEntry.decision == DecisionType.REJECT,
+        )
+    )
+    return _admin_dispute_queue_item(row, reason_result.first())
 
 
 async def fetch_task_assignment_by_id(session: AsyncSession, task_assignment_id: UUID):
@@ -45,12 +123,17 @@ async def fetch_my_assignment_history(
     worker_id: UUID,
 ) -> list[AssignmentHistoryRead]:
     result = await session.exec(
-        select(TaskAssignment, Dispute, Task)
+        select(TaskAssignment, Dispute, Task, AuditEntry)
         .outerjoin(
             Dispute,
             col(Dispute.assignment_id) == col(TaskAssignment.id),
         )
         .outerjoin(Task, col(Task.id) == col(TaskAssignment.task_id))
+        .outerjoin(
+            AuditEntry,
+            (col(AuditEntry.assignment_id) == col(TaskAssignment.id))
+            & (AuditEntry.decision == DecisionType.REJECT),
+        )
         .where(TaskAssignment.worker_id == worker_id)
         .order_by(col(TaskAssignment.reserved_at).desc())
     )
@@ -71,8 +154,9 @@ async def fetch_my_assignment_history(
             dispute_id=dispute.id if dispute else None,
             dispute_status=dispute.status.value if dispute else None,
             dispute_reason=dispute.worker_reason if dispute else None,
+            rejection_reason=audit_entry.reason if audit_entry else None,
         )
-        for assignment, dispute, task in result.all()
+        for assignment, dispute, task, audit_entry in result.all()
     ]
 
 

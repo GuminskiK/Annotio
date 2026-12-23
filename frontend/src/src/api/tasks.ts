@@ -46,8 +46,15 @@ export async function submitTask(assignmentId: string, answer: Record<string, un
   return response.data;
 }
 
-export async function reviewAssignment(assignmentId: string, action: "accept" | "reject") {
-  const response = await api.post(`/api/task_assignments/${action}/${assignmentId}`);
+export async function reviewAssignment(
+  assignmentId: string,
+  action: "accept" | "reject",
+  reason?: string,
+) {
+  const response = await api.post(
+    `/api/task_assignments/${action}/${assignmentId}`,
+    action === "reject" ? { reason } : undefined,
+  );
   return response.data;
 }
 

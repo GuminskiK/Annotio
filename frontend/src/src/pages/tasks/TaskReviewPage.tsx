@@ -20,5 +20,5 @@ export default function TaskReviewPage() {
   if (!view) return <main className="p-8 text-center text-muted-foreground">Loading submission...</main>;
 
   const returnPath = user?.roles?.includes("auditor") ? "/auditor/reviews" : "/my-tasks";
-  return <TaskAssignmentSurface view={view} review onSubmit={async () => undefined} onReview={async (action) => { if (assignmentId) await reviewAssignment(assignmentId, action); navigate(returnPath); }} />;
+  return <TaskAssignmentSurface view={view} review onSubmit={async () => undefined} onReview={async (action, reason) => { if (assignmentId) await reviewAssignment(assignmentId, action, reason); navigate(returnPath); }} />;
 }

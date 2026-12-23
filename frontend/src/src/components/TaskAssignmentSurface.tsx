@@ -29,6 +29,11 @@ const MediaAnnotationEditor = lazy(
 
 type AnswerValue = string | string[];
 
+export interface DisputeReviewContext {
+  rejectionReason: string | null;
+  workerReason: string;
+}
+
 interface TaskAssignmentSurfaceProps {
   view: AssignmentView;
   review: boolean;
@@ -40,11 +45,9 @@ interface TaskAssignmentSurfaceProps {
     onProgress: (percentage: number) => void,
   ) => Promise<ResponseFile[]>;
   onDeleteResponseFile?: (fileId: string) => Promise<void>;
-  onReview?: (action: "accept" | "reject") => Promise<void>;
-}
-
-function answerLabel(type: string): string {
-  return type.replace(/_/g, " ");
+  onReview?: (action: "accept" | "reject", reason?: string) => Promise<void>;
+  disputeContext?: DisputeReviewContext;
+  onResolveDispute?: (decision: "worker_won" | "auditor_won") => Promise<void>;
 }
 
 export default function TaskAssignmentSurface({
@@ -55,6 +58,8 @@ export default function TaskAssignmentSurface({
   onUploadFiles,
   onDeleteResponseFile,
   onReview,
+  disputeContext,
+  onResolveDispute,
 }: TaskAssignmentSurfaceProps) {
   const questions = view.data_json.questions || [];
   const options = view.data_json.options || [];
@@ -255,6 +260,22 @@ export default function TaskAssignmentSurface({
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-4xl flex-col gap-6 p-6">
+      {disputeContext && (
+        <section className="grid gap-4 rounded-md border bg-muted/30 p-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <h3 className="font-medium">Auditor&apos;s rejection reason</h3>
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {disputeContext.rejectionReason || "No rejection reason was recorded."}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <h3 className="font-medium">Worker&apos;s appeal</h3>
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {disputeContext.workerReason}
+            </p>
+          </div>
+        </section>
+      )}
       {view.task_answer_type !== "questionnaire" && (
         <AssignmentContent {...{ view, instruction, mediaIndex, setMediaIndex }} />
       )}
@@ -289,7 +310,6 @@ export default function TaskAssignmentSurface({
                 {view.resource_files.filter((file) => file.question_key === question.id).map((file) => (
                   <QuestionnaireResource key={file.id} file={file} />
                 ))}
-                <p className="text-xs text-muted-foreground">{answerLabel(question.answer_type)}</p>
                 <AssignmentAnswerField questionKey={question.id} type={question.answer_type} answerOptions={question.options || []} {...answerFieldProps} />
               </section>
             ))
@@ -304,6 +324,8 @@ export default function TaskAssignmentSurface({
               review, submitError, fileError, uploadProgress, draftSaving, draftError,
               draftSavedAt, uploadingFiles, onReview, submit, canSubmit, submitting
             }}
+            disputeReview={Boolean(disputeContext)}
+            onResolveDispute={onResolveDispute}
             canSaveDraft={Boolean(onSaveDraft)}
             hasUnsavedChanges={draftRevision > savedRevisionRef.current}
             saveDraft={() => void saveDraftRef.current()}

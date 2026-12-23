@@ -33,6 +33,77 @@ FINAL_ASSIGNMENT_STATUSES = {
 }
 
 
+async def pseudonymize_account(
+    session: AsyncSession,
+    redis_client,
+    user: User,
+    now: datetime,
+) -> None:
+    if user.avatar_url:
+        await object_storage.delete(user.avatar_url)
+
+    for session_id in await getSessionsByUserId(redis_client, user.id):
+        await deleteSession(redis_client, session_id)
+
+    key_result = await session.exec(select(APIKey).where(APIKey.user_id == user.id))
+    for api_key in key_result.all():
+        await redis_client.delete(f"apikey:{api_key.hashed_key}")
+        await session.delete(api_key)
+
+    backup_result = await session.exec(
+        select(BackupCode).where(BackupCode.user_id == user.id)
+    )
+    for backup_code in backup_result.all():
+        await session.delete(backup_code)
+
+    metric = await session.get(QualityMetric, user.id)
+    if metric is not None:
+        await session.delete(metric)
+
+    user_tag = uuid4().hex
+    anonymized_email = f"deleted_{user_tag}@anonymized.invalid"
+    user.username = f"deleted_{user_tag}"
+    user.email = encrypt_email(anonymized_email)
+    user.email_blind_index = get_blind_index(anonymized_email)
+    user.hashed_password = get_password_hash(secrets.token_urlsafe(64))
+    user.roles = []
+    user.is_activated = False
+    user.is_blocked = True
+    user.is_superuser = False
+    user.totp_secret = None
+    user.is_totp_enabled = False
+    user.avatar_url = None
+    user.is_anonymized = True
+    user.anonymized_at = now
+    session.add(user)
+
+    access_result = await session.exec(
+        select(AccessLog).where(AccessLog.user_id == user.id)
+    )
+    for access_log in access_result.all():
+        access_log.user_id = None
+        session.add(access_log)
+
+    assignment_result = await session.exec(
+        select(TaskAssignment).where(TaskAssignment.worker_id == user.id)
+    )
+    for assignment in assignment_result.all():
+        dispute_result = await session.exec(
+            select(Dispute).where(Dispute.assignment_id == assignment.id)
+        )
+        dispute = dispute_result.one_or_none()
+        if dispute is not None:
+            dispute.worker_reason = "[redacted]"
+            session.add(dispute)
+
+        assignment.worker_history_id = user.history_id
+        assignment.draft_data_json = None
+        assignment.draft_updated_at = None
+        if assignment.status in FINAL_ASSIGNMENT_STATUSES:
+            assignment.worker_id = None
+        session.add(assignment)
+
+
 async def anonymize_due_accounts(
     session: AsyncSession,
     redis_client,
@@ -51,70 +122,7 @@ async def anonymize_due_accounts(
     )
     anonymized_count = 0
     for user in result.all():
-        if user.avatar_url:
-            await object_storage.delete(user.avatar_url)
-
-        for session_id in await getSessionsByUserId(redis_client, user.id):
-            await deleteSession(redis_client, session_id)
-
-        key_result = await session.exec(select(APIKey).where(APIKey.user_id == user.id))
-        for api_key in key_result.all():
-            await redis_client.delete(f"apikey:{api_key.hashed_key}")
-            await session.delete(api_key)
-
-        backup_result = await session.exec(
-            select(BackupCode).where(BackupCode.user_id == user.id)
-        )
-        for backup_code in backup_result.all():
-            await session.delete(backup_code)
-
-        metric = await session.get(QualityMetric, user.id)
-        if metric is not None:
-            await session.delete(metric)
-
-        user_tag = uuid4().hex
-        anonymized_email = f"deleted_{user_tag}@anonymized.invalid"
-        user.username = f"deleted_{user_tag}"
-        user.email = encrypt_email(anonymized_email)
-        user.email_blind_index = get_blind_index(anonymized_email)
-        user.hashed_password = get_password_hash(secrets.token_urlsafe(64))
-        user.roles = []
-        user.is_activated = False
-        user.is_blocked = True
-        user.is_superuser = False
-        user.totp_secret = None
-        user.is_totp_enabled = False
-        user.avatar_url = None
-        user.is_anonymized = True
-        user.anonymized_at = now
-        session.add(user)
-
-        access_result = await session.exec(
-            select(AccessLog).where(AccessLog.user_id == user.id)
-        )
-        for access_log in access_result.all():
-            access_log.user_id = None
-            session.add(access_log)
-
-        assignment_result = await session.exec(
-            select(TaskAssignment).where(TaskAssignment.worker_id == user.id)
-        )
-        for assignment in assignment_result.all():
-            dispute_result = await session.exec(
-                select(Dispute).where(Dispute.assignment_id == assignment.id)
-            )
-            dispute = dispute_result.one_or_none()
-            if dispute is not None:
-                dispute.worker_reason = "[redacted]"
-                session.add(dispute)
-
-            assignment.worker_history_id = user.history_id
-            assignment.draft_data_json = None
-            assignment.draft_updated_at = None
-            if assignment.status in FINAL_ASSIGNMENT_STATUSES:
-                assignment.worker_id = None
-            session.add(assignment)
-
+        await pseudonymize_account(session, redis_client, user, now)
         await session.commit()
         anonymized_count += 1
 
