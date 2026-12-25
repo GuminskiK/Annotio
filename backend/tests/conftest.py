@@ -6,6 +6,10 @@ os.environ.setdefault(
     "ASSIGNMENT_ENCRYPTION_KEY",
     base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
 )
+os.environ.setdefault(
+    "TOTP_ENCRYPTION_KEY",
+    base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
+)
 
 pytest_plugins = (
     "tests.conf_and_utils.sql_lite",

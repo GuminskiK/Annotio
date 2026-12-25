@@ -106,7 +106,9 @@ export default function WalletPage() {
           ? "Test payment completed."
           : "Your withdrawal was transferred to your Stripe payout account.");
       } else if (operation.status === "FAILED") {
-        toast.error("This payment operation failed.");
+        toast.error(operation.type === "WITHDRAWAL" && operation.provider === "stripe"
+          ? "The withdrawal failed. Your reserved funds were released."
+          : "This payment operation failed.");
       } else {
         toast.success("Your payment request has been created.");
       }
@@ -140,9 +142,15 @@ export default function WalletPage() {
         clearOperationAttempt(operation);
         if (checkout.checkout_url) window.location.assign(checkout.checkout_url);
       } else {
-        await processStripeWithdrawal(operation.id);
+        const result = await processStripeWithdrawal(operation.id);
         clearOperationAttempt(operation);
-        toast.success("Your withdrawal was transferred to your Stripe payout account.");
+        if (result.status === "COMPLETED") {
+          toast.success("Your withdrawal was transferred to your Stripe payout account.");
+        } else if (result.status === "FAILED") {
+          toast.error("The withdrawal failed. Your reserved funds were released.");
+        } else {
+          toast.info("Your withdrawal is still pending.");
+        }
         await loadWalletData();
       }
     } catch {

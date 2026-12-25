@@ -13,6 +13,7 @@ services:
       MINIO_ENDPOINT: seaweedfs:8333
       MINIO_SECURE: "false"
       ASSIGNMENT_ENCRYPTION_KEY: ${ASSIGNMENT_ENCRYPTION_KEY:?Set a separate base64 encoded 32-byte assignment encryption key in .env}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Set a separate base64 encoded 32-byte TOTP encryption key in .env}
       S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-https://localhost/s3}
     command: sh -c "alembic upgrade head && uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --root-path /api --reload"
     depends_on:
@@ -41,6 +42,24 @@ services:
           path: ./backend/alembic.ini
         - action: rebuild
           path: ./backend/src/requirements_dev.txt
+
+  stripe-cli:
+    image: stripe/stripe-cli:v1.57.0
+    profiles: ["stripe"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_DEVICE_NAME: annotio-local
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        case "$$STRIPE_API_KEY" in
+          sk_test_?*) ;;
+          *) echo "Set STRIPE_SECRET_KEY to a Stripe test secret key (sk_test_...) in .env" >&2; exit 1 ;;
+        esac
+        exec stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,payout.failed --forward-to http://backend:8000/stripe/webhook --forward-connect-to http://backend:8000/stripe/connect-webhook
+    networks:
+      - app-network
 
   docker-proxy:
     image: tecnativa/docker-socket-proxy:0.3.0

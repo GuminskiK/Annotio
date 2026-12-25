@@ -48,6 +48,14 @@ covered by this encryption.
 
 ## Local configuration
 
+The backend also requires `TOTP_ENCRYPTION_KEY` in the repository `.env` or
+deployment environment. Generate a separate random base64-encoded 32-byte key
+using the command above; it must differ from the email and assignment keys.
+TOTP secrets are encrypted with AES-256-GCM and bound to their user ID. Keep
+the key secret and back it up separately from the database. Losing it prevents
+verification of existing TOTP codes; changing it requires re-encryption of
+existing secrets before switching keys.
+
 Docker Compose requires `WEED_S3_SSE_KEK` in the repository `.env` file. Generate
 a fresh 32-byte key locally, for example in PowerShell:
 

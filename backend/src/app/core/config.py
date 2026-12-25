@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "your-secret-key"
     EMAIL_ENCRYPTION_KEY: str = "OS8bAI3TaR37pBvUbCGRaZkc0ynFo29VcoMJBgOmF/Q="
     ASSIGNMENT_ENCRYPTION_KEY: SecretStr
+    TOTP_ENCRYPTION_KEY: SecretStr
     EMAIL_BLIND_INDEX_KEY: str = "d29fcb7dd45e89f81e2f1b7f653534f3267bf2cb7d6e1acaaf1a7eb391137254"
     ALGORITHM: str = "HS256"
     ADMIN_USERNAME: str = "admin123"
@@ -122,6 +123,15 @@ class Settings(BaseSettings):
             raise ValueError(f"ASSIGNMENT_ENCRYPTION_KEY: {exc}") from exc
         return value
 
+    @field_validator("TOTP_ENCRYPTION_KEY")
+    @classmethod
+    def validate_totp_encryption_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            decode_key(value.get_secret_value())
+        except ValueError as exc:
+            raise ValueError(f"TOTP_ENCRYPTION_KEY: {exc}") from exc
+        return value
+
     @property
     def allowed_origins(self) -> list[str]:
         origins = [origin.strip().rstrip("/") for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
@@ -134,6 +144,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_stripe_settings(self):
+        totp_key = decode_key(self.TOTP_ENCRYPTION_KEY.get_secret_value())
+        if totp_key == decode_key(self.ASSIGNMENT_ENCRYPTION_KEY.get_secret_value()):
+            raise ValueError("TOTP_ENCRYPTION_KEY must differ from ASSIGNMENT_ENCRYPTION_KEY")
+        if self.EMAIL_ENCRYPTION_KEY and totp_key == decode_key(self.EMAIL_ENCRYPTION_KEY):
+            raise ValueError("TOTP_ENCRYPTION_KEY must differ from EMAIL_ENCRYPTION_KEY")
         if self.EMAIL_ENCRYPTION_KEY and decode_key(
             self.ASSIGNMENT_ENCRYPTION_KEY.get_secret_value()
         ) == decode_key(self.EMAIL_ENCRYPTION_KEY):

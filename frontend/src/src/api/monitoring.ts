@@ -28,6 +28,7 @@ export type PrivacyMonitoring = {
   task_retention_days: number;
   account_anonymization_delay_days: number;
   pending_account_anonymizations: number;
+  pending_account_closures: number;
   pending_campaign_retention: number;
   recent_runs: {
     id: string;
@@ -41,6 +42,7 @@ export type PrivacyMonitoring = {
   recent_file_accesses: {
     file_id: string;
     user_id: string | null;
+    username: string | null;
     timestamp: string;
   }[];
 };

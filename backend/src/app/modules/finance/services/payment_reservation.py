@@ -10,11 +10,55 @@ from src.app.modules.finance.models.PaymentOperation import (
 from src.app.modules.finance.models.Transaction import Transaction, TransactionType
 from src.app.modules.finance.services.transaction_service import (
     record_withdrawal,
+    release_funds,
 )
 
 
 def _reservation_reference(operation_id: UUID) -> UUID:
     return uuid5(NAMESPACE_URL, f"payment-operation-reservation:{operation_id}")
+
+
+async def _release_withdrawal_reservation(
+    session: AsyncSession,
+    operation: PaymentOperation,
+) -> Transaction:
+    reservation_result = await session.exec(
+        select(Transaction).where(
+            Transaction.reference_id == _reservation_reference(operation.id)
+        )
+    )
+    reservation = reservation_result.one_or_none()
+    if (
+        reservation is None
+        or reservation.wallet_id != operation.user_id
+        or reservation.amount != operation.amount
+        or reservation.type != TransactionType.LOCK_FUNDS
+    ):
+        raise BadRequestException("Payment operation reservation is invalid")
+
+    existing_result = await session.exec(
+        select(Transaction).where(Transaction.reference_id == operation.id)
+    )
+    existing_transaction = existing_result.one_or_none()
+    if existing_transaction is not None:
+        if (
+            existing_transaction.wallet_id != operation.user_id
+            or existing_transaction.amount != operation.amount
+            or existing_transaction.type != TransactionType.RELEASE_FUNDS
+        ):
+            raise BadRequestException(
+                "Payment operation already belongs to another transaction"
+            )
+        return existing_transaction
+
+    return await release_funds(
+        session,
+        operation.user_id,
+        operation.amount,
+        reference_id=operation.id,
+        description=f"Release failed payment operation {operation.id}",
+        commit=False,
+    )
 
 
 async def _settle_withdrawal_reservation(

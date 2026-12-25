@@ -18,6 +18,7 @@ from src.app.deps.users import CurrentUserContext
 from src.app.modules.auth.models.BackupCodes import BackupCode
 from src.app.modules.auth.utils.users_utils import get_user_by_id
 from src.app.modules.auth.utils.auth_utils import get_password_hash, verify_password
+from src.app.modules.auth.utils.totp_crypto import decrypt_totp_secret, encrypt_totp_secret
 from src.app.modules.auth.services.session_service import getSessionsByUserId, updateSession
 
 logger = get_logger(__name__)
@@ -41,13 +42,13 @@ async def generate_setup_data(user_context: CurrentUserContext, session: AsyncSe
         name=user.username, issuer_name=settings.APP_NAME
     )
 
-    user.totp_secret = secret
+    user.totp_secret = encrypt_totp_secret(secret, user.id)
     session.add(user)
     await session.commit()
     await session.refresh(user)
 
     return {
-            "secret": user.totp_secret,
+            "secret": secret,
             "qr_code_uri": provisioning_uri
         }
 
@@ -66,7 +67,7 @@ async def verify_and_enable(user_context: CurrentUserContext, redis: redis.Redis
     if not user.totp_secret:
         raise TwoFaNotInitiatedException()
 
-    totp = pyotp.TOTP(user.totp_secret)
+    totp = pyotp.TOTP(decrypt_totp_secret(user.totp_secret, user.id))
     if not totp.verify(code):
         raise Invalid2FACodeException()
 
@@ -111,7 +112,7 @@ async def verify_and_disable(user_context: CurrentUserContext, redis: redis.Redi
     if not user.totp_secret:
         raise TwoFaSecretMissingException()
 
-    totp = pyotp.TOTP(user.totp_secret)
+    totp = pyotp.TOTP(decrypt_totp_secret(user.totp_secret, user.id))
     normalized_code = code.strip().upper()
     valid_code = totp.verify(normalized_code)
     if not valid_code:

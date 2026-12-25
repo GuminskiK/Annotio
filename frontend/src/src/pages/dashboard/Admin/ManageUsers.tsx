@@ -22,13 +22,14 @@ import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/custom/PasswordInput"
 import { passwordRequirements, validateUserFields } from "@/lib/userValidation"
 import type { UserReadData, UserCreateData } from "@/api/auth/types" // Dodano UserCreateData
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useMemo, useState, useRef } from "react"
 import { getAllUsers, createUser, setUserBlocked } from "@/api/auth/users"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
 export default function ManageUsers() {
   const [users, setUsers] = useState<UserReadData[]>([]);
+  const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
 
@@ -133,16 +134,31 @@ export default function ManageUsers() {
     }
   }
 
+  const filteredUsers = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return users;
+    return users.filter((user) =>
+      user.username.toLocaleLowerCase().includes(query)
+      || user.id.toLocaleLowerCase().includes(query),
+    );
+  }, [users, search]);
+
   return (
     <div className="flex flex-col h-full w-full text-left">
         <div className="text-2xl font-bold mb-4">Manage Users</div>
+        <Input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search by username or ID"
+          aria-label="Search users"
+          className="mb-4"
+        />
 
         <div className="overflow-x-auto w-full">
           <Table className="w-full">
             <TableHeader>
               <TableRow>
                 <TableHead>Avatar</TableHead>
-                <TableHead className="w-[150px]">ID</TableHead>
                 <TableHead>Username</TableHead>
                 <TableHead>Is Superuser</TableHead>
                 <TableHead>Status</TableHead>
@@ -153,18 +169,18 @@ export default function ManageUsers() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-4">
+                  <TableCell colSpan={6} className="text-center py-4">
                     Loading users...
                   </TableCell>
                 </TableRow>
-              ) : users.length === 0 ? (
+              ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-4">
-                    No active users found.
+                  <TableCell colSpan={6} className="text-center py-4">
+                    {users.length === 0 ? "No active users found." : "No matching users."}
                   </TableCell>
                 </TableRow>
               ) : (
-                users.map((user) => (
+                filteredUsers.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
                       {user.avatar_url ? (
@@ -175,8 +191,10 @@ export default function ManageUsers() {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="font-medium">{user.id}</TableCell>
-                    <TableCell className="font-medium">{user.username}</TableCell>
+                    <TableCell>
+                      <div className="font-medium">{user.username}</div>
+                      <div className="font-mono text-xs text-muted-foreground">{user.id}</div>
+                    </TableCell>
                     <TableCell className="font-medium">{user.is_superuser ? 'Admin' : 'User'}</TableCell>
                     <TableCell className="font-medium">{user.is_blocked ? 'Blocked' : 'Active'}</TableCell>
                     <TableCell className="font-medium">{user.is_totp_enabled ? 'Enabled' : 'Disabled'}</TableCell>

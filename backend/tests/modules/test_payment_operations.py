@@ -392,6 +392,71 @@ async def test_manual_mode_is_opt_in_limited_and_idempotent(
 
 
 @pytest.mark.asyncio
+async def test_connected_account_assigns_test_responsibilities_to_platform(monkeypatch):
+    real_client = httpx.AsyncClient
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"id": "acct_test_1"})
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(
+        stripe_connect_service.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    await stripe_connect_service.create_connected_account(uuid4(), "test@example.com", "test")
+    body = json.loads(requests[0].content)
+    assert body["defaults"]["responsibilities"] == {
+        "fees_collector": "application",
+        "losses_collector": "application",
+    }
+
+
+@pytest.mark.asyncio
+async def test_onboarding_link_uses_supported_account_v2_fields(monkeypatch):
+    real_client = httpx.AsyncClient
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"url": "https://example.test/onboarding"})
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(
+        stripe_connect_service.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    await stripe_connect_service.create_onboarding_link("acct_test_1", "https://localhost")
+    body = json.loads(requests[0].content)
+    assert body["use_case"]["account_onboarding"] == {
+        "refresh_url": "https://localhost/wallet?connect=refresh",
+        "return_url": "https://localhost/wallet?connect=return",
+    }
+
+
+@pytest.mark.asyncio
+async def test_connected_account_status_uses_v2_array_query_syntax(monkeypatch):
+    real_client = httpx.AsyncClient
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"configuration": {}, "requirements": {}})
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(
+        stripe_connect_service.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    await stripe_connect_service.get_connected_account_status("acct_test_1")
+    assert list(requests[0].url.params.multi_items()) == [
+        ("include[0]", "configuration.recipient"),
+        ("include[1]", "requirements"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_stripe_form_requests_use_async_encoded_body(monkeypatch):
     real_client = httpx.AsyncClient
     requests = []
@@ -412,10 +477,59 @@ async def test_stripe_form_requests_use_async_encoded_body(monkeypatch):
     await stripe_connect_service.create_connected_transfer(operation_id, "acct_test", 1000)
     assert len(requests) == 2
     checkout_form = parse_qsl(requests[0].content.decode())
-    assert ("payment_method_types[]", "card") in checkout_form
-    assert ("payment_method_types[]", "blik") in checkout_form
+    assert ("allowed_payment_method_types[]", "card") in checkout_form
+    assert ("allowed_payment_method_types[]", "blik") in checkout_form
+    assert not any(key == "payment_method_types[]" for key, _ in checkout_form)
+    assert requests[0].headers["stripe-version"] == "2026-09-30.endive"
     assert requests[0].headers["content-type"] == "application/x-www-form-urlencoded"
     assert ("destination", "acct_test") in parse_qsl(requests[1].content.decode())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_outcome", ["success", "unsupported", "other_error"])
+async def test_checkout_recovers_legacy_idempotency_safely(monkeypatch, legacy_outcome):
+    real_client = httpx.AsyncClient
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(400, json={"error": {
+                "type": "idempotency_error",
+                "message": "Keys for idempotent requests can only be used with the same parameters",
+            }})
+        if len(requests) == 2 and legacy_outcome != "success":
+            return httpx.Response(400, json={"error": {
+                "type": "invalid_request_error",
+                "param": "payment_method_types",
+                "message": (
+                    "payment_method_types is no longer supported"
+                    if legacy_outcome == "unsupported" else "Other error"
+                ),
+            }})
+        return httpx.Response(200, json={"id": "cs_test_1", "url": "https://example.test"})
+
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", SecretStr("sk_test_fake"))
+    monkeypatch.setattr(
+        stripe_connect_service.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    if legacy_outcome == "other_error":
+        with pytest.raises(stripe_connect_service.StripeAPIError):
+            await stripe_connect_service.create_checkout_session(uuid4(), 1000, "checkout-key")
+    else:
+        result = await stripe_connect_service.create_checkout_session(uuid4(), 1000, "checkout-key")
+        assert result["id"] == "cs_test_1"
+
+    assert requests[1].headers["idempotency-key"] == "checkout-key"
+    assert "stripe-version" not in requests[1].headers
+    assert ("payment_method_types[]", "card") in parse_qsl(requests[1].content.decode())
+    if legacy_outcome == "unsupported":
+        assert len(requests) == 3
+        assert requests[2].headers["idempotency-key"] == "checkout-key-endive"
+        assert requests[2].headers["stripe-version"] == "2026-09-30.endive"
+    else:
+        assert len(requests) == 2
 
 
 def checkout_for(operation, **overrides):
@@ -576,6 +690,47 @@ async def test_old_checkout_without_reference_is_not_created_again(db_session, r
     monkeypatch.setattr(payment_operation_service, "create_checkout_session", unexpected_checkout)
     with pytest.raises(HTTPException, match="manual reconciliation"):
         await create_checkout_for_payment_operation(db_session, operation.id, requester_user.id)
+
+
+@pytest.mark.asyncio
+async def test_insufficient_stripe_balance_releases_reservation_once(
+    requester_client, requester_user, db_session, monkeypatch
+):
+    monkeypatch.setattr(settings, "STRIPE_CONNECT_ENABLED", True)
+    requester_user.stripe_account_id = "acct_test"
+    wallet = await db_session.get(Wallet, requester_user.id)
+    assert wallet is not None
+    wallet.available_balance = Decimal("100.00")
+    await db_session.commit()
+    attempts = []
+
+    async def list_transfers(operation_id):
+        return []
+
+    async def account_status(account_id):
+        return {"payouts_enabled": True}
+
+    async def insufficient_balance(operation_id, account_id, amount):
+        attempts.append(operation_id)
+        raise stripe_connect_service.StripeAPIError("balance_insufficient")
+
+    monkeypatch.setattr(payment_operation_service, "get_operation_transfers", list_transfers)
+    monkeypatch.setattr(payment_operation_service, "get_connected_account_status", account_status)
+    monkeypatch.setattr(payment_operation_service, "create_connected_transfer", insufficient_balance)
+    headers = {"Idempotency-Key": "insufficient-platform-balance"}
+    payload = {"type": "WITHDRAWAL", "amount": "40.00"}
+
+    first = requester_client.post("/payment-operations", headers=headers, json=payload)
+    retry = requester_client.post("/payment-operations", headers=headers, json=payload)
+    assert first.status_code == retry.status_code == 201
+    assert first.json()["status"] == retry.json()["status"] == "FAILED"
+    assert first.json()["id"] == retry.json()["id"]
+    assert len(attempts) == 1
+    await db_session.refresh(wallet)
+    assert wallet.available_balance == Decimal("100.00")
+    assert wallet.locked_balance == Decimal("0.00")
+    transactions = (await db_session.exec(select(Transaction))).all()
+    assert [transaction.type.value for transaction in transactions].count("RELEASE_FUNDS") == 1
 
 
 @pytest.mark.asyncio

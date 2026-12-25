@@ -14,9 +14,19 @@ STRIPE_API_URL = "https://api.stripe.com"
 
 
 class StripeAPIError(HTTPException):
-    def __init__(self, code: str | None):
+    def __init__(
+        self,
+        code: str | None,
+        *,
+        error_type: str | None = None,
+        parameter: str | None = None,
+        message: str | None = None,
+    ):
         super().__init__(status_code=502, detail="The payment provider could not process the request.")
         self.stripe_code = code
+        self.stripe_type = error_type
+        self.stripe_parameter = parameter
+        self.stripe_message = message
 
 
 async def _stripe_request(
@@ -68,7 +78,15 @@ async def _stripe_request(
             error_type=stripe_error.get("type"),
         )
         code = stripe_error.get("code")
-        raise StripeAPIError(code if isinstance(code, str) else None) from error
+        error_type = stripe_error.get("type")
+        parameter = stripe_error.get("param")
+        message = stripe_error.get("message")
+        raise StripeAPIError(
+            code if isinstance(code, str) else None,
+            error_type=error_type if isinstance(error_type, str) else None,
+            parameter=parameter if isinstance(parameter, str) else None,
+            message=message if isinstance(message, str) else None,
+        ) from error
     except httpx.RequestError as error:
         logger.error("stripe_api_unavailable", path=path, error_type=type(error).__name__)
         raise HTTPException(
@@ -136,7 +154,13 @@ async def create_connected_account(
                     }
                 }
             },
-            "defaults": {"currency": "pln"},
+            "defaults": {
+                "currency": "pln",
+                "responsibilities": {
+                    "fees_collector": "application",
+                    "losses_collector": "application",
+                },
+            },
             "dashboard": "none",
             "include": ["configuration.recipient", "requirements"],
         },
@@ -160,7 +184,6 @@ async def create_onboarding_link(account_id: str, frontend_url: str) -> str:
             "use_case": {
                 "type": "account_onboarding",
                 "account_onboarding": {
-                    "configurations": ["recipient"],
                     "refresh_url": f"{base_url}/wallet?connect=refresh",
                     "return_url": f"{base_url}/wallet?connect=return",
                 },
@@ -180,8 +203,8 @@ async def get_connected_account_status(account_id: str) -> dict[str, Any]:
         "GET",
         f"/v2/core/accounts/{account_id}",
         query=[
-            ("include[]", "configuration.recipient"),
-            ("include[]", "requirements"),
+            ("include[0]", "configuration.recipient"),
+            ("include[1]", "requirements"),
         ],
         api_version=settings.STRIPE_API_VERSION,
     )
@@ -202,26 +225,61 @@ async def create_checkout_session(
     idempotency_key: str,
 ) -> dict[str, str]:
     frontend_url = settings.FRONTEND_URL.rstrip("/")
-    response = await _stripe_request(
-        "POST",
-        "/v1/checkout/sessions",
-        form_data=[
-            ("mode", "payment"),
-            ("payment_method_types[]", "card"),
-            ("payment_method_types[]", "blik"),
-            ("line_items[0][price_data][currency]", "pln"),
-            ("line_items[0][price_data][unit_amount]", str(amount_minor)),
-            ("line_items[0][price_data][product_data][name]", "Annotio wallet deposit"),
-            ("line_items[0][quantity]", "1"),
-            (
-                "success_url",
-                f"{frontend_url}/wallet?payment=success&session_id={{CHECKOUT_SESSION_ID}}",
-            ),
-            ("cancel_url", f"{frontend_url}/wallet?payment=cancelled"),
-            ("metadata[payment_operation_id]", str(operation_id)),
-        ],
-        idempotency_key=idempotency_key,
-    )
+    form_data = [
+        ("mode", "payment"),
+        ("allowed_payment_method_types[]", "card"),
+        ("allowed_payment_method_types[]", "blik"),
+        ("line_items[0][price_data][currency]", "pln"),
+        ("line_items[0][price_data][unit_amount]", str(amount_minor)),
+        ("line_items[0][price_data][product_data][name]", "Annotio wallet deposit"),
+        ("line_items[0][quantity]", "1"),
+        (
+            "success_url",
+            f"{frontend_url}/wallet?payment=success&session_id={{CHECKOUT_SESSION_ID}}",
+        ),
+        ("cancel_url", f"{frontend_url}/wallet?payment=cancelled"),
+        ("metadata[payment_operation_id]", str(operation_id)),
+    ]
+    try:
+        response = await _stripe_request(
+            "POST",
+            "/v1/checkout/sessions",
+            form_data=form_data,
+            idempotency_key=idempotency_key,
+            api_version="2026-09-30.endive",
+        )
+    except StripeAPIError as error:
+        if (
+            error.stripe_type != "idempotency_error"
+            or "Keys for idempotent requests can only be used with the same parameters"
+            not in (error.stripe_message or "")
+        ):
+            raise
+        legacy_form = [
+            ("payment_method_types[]" if key == "allowed_payment_method_types[]" else key, value)
+            for key, value in form_data
+        ]
+        try:
+            response = await _stripe_request(
+                "POST",
+                "/v1/checkout/sessions",
+                form_data=legacy_form,
+                idempotency_key=idempotency_key,
+            )
+        except StripeAPIError as legacy_error:
+            if (
+                legacy_error.stripe_type != "invalid_request_error"
+                or legacy_error.stripe_parameter != "payment_method_types"
+                or "no longer supported" not in (legacy_error.stripe_message or "")
+            ):
+                raise
+            response = await _stripe_request(
+                "POST",
+                "/v1/checkout/sessions",
+                form_data=form_data,
+                idempotency_key=f"{idempotency_key}-endive",
+                api_version="2026-09-30.endive",
+            )
     session_id = response.get("id")
     checkout_url = response.get("url")
     if not isinstance(session_id, str) or not isinstance(checkout_url, str):

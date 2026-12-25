@@ -16,6 +16,7 @@ from src.app.modules.finance.models.PaymentOperation import (
     PaymentOperationType,
 )
 from src.app.modules.finance.services.stripe_connect_service import (
+    StripeAPIError,
     create_checkout_session,
     create_connected_transfer,
     get_connected_account_status,
@@ -27,6 +28,7 @@ from src.app.modules.finance.services.transaction_service import (
 from src.app.modules.finance.utils.finance_utils import _validate_amount
 
 from src.app.modules.finance.services.payment_reservation import (
+    _release_withdrawal_reservation,
     _reservation_reference,
     _settle_withdrawal_reservation,
 )
@@ -231,11 +233,23 @@ async def _transfer_reserved_withdrawal(
             raise BadRequestException(
                 "Complete Stripe payout account verification first"
             )
-        transfer_id = await create_connected_transfer(
-            operation.id,
-            user.stripe_account_id,
-            int(operation.amount * 100),
-        )
+        try:
+            transfer_id = await create_connected_transfer(
+                operation.id,
+                user.stripe_account_id,
+                int(operation.amount * 100),
+            )
+        except StripeAPIError as error:
+            if error.stripe_code != "balance_insufficient":
+                raise
+            await _release_withdrawal_reservation(session, operation)
+            operation.status = PaymentOperationStatus.FAILED
+            operation.completed_at = datetime.now(timezone.utc)
+            session.add(operation)
+            await session.commit()
+            await session.refresh(operation)
+            logger.warning("stripe_withdrawal_insufficient_platform_balance", operation_id=str(operation.id))
+            return operation
     await _settle_withdrawal_reservation(session, operation)
     operation.provider_reference = transfer_id
     operation.requires_admin_approval = False

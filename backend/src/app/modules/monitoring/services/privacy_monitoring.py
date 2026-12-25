@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, or_
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -27,13 +26,17 @@ async def fetch_privacy_monitoring(
         select(func.count())
         .select_from(User)
         .where(
-            or_(
-                col(User.closure_confirmed).is_(True),
-                and_(
-                    col(User.closure_confirmed).is_(False),
-                    col(User.deletion_requested_at) <= account_cutoff,
-                ),
-            ),
+            col(User.closure_confirmed).is_(False),
+            col(User.deletion_requested_at) <= account_cutoff,
+            col(User.is_anonymized).is_(False),
+            col(User.is_superuser).is_(False),
+        )
+    )
+    closure_count_result = await session.exec(
+        select(func.count())
+        .select_from(User)
+        .where(
+            col(User.closure_confirmed).is_(True),
             col(User.is_anonymized).is_(False),
             col(User.is_superuser).is_(False),
         )
@@ -53,7 +56,8 @@ async def fetch_privacy_monitoring(
         .limit(30)
     )
     accesses_result = await session.exec(
-        select(AccessLog)
+        select(AccessLog, User.username)
+        .join(User, User.id == AccessLog.user_id, isouter=True)
         .order_by(col(AccessLog.timestamp).desc())
         .limit(30)
     )
@@ -62,6 +66,7 @@ async def fetch_privacy_monitoring(
         task_retention_days=settings.TASK_RETENTION_DAYS,
         account_anonymization_delay_days=settings.ACCOUNT_ANONYMIZATION_DELAY_DAYS,
         pending_account_anonymizations=account_count_result.one(),
+        pending_account_closures=closure_count_result.one(),
         pending_campaign_retention=campaign_count_result.one(),
         recent_runs=[
             PrivacyJobRunRead.model_validate(run, from_attributes=True)
@@ -71,8 +76,9 @@ async def fetch_privacy_monitoring(
             FileAccessRead(
                 file_id=access.file_id,
                 user_id=access.user_id,
+                username=username,
                 timestamp=access.timestamp,
             )
-            for access in accesses_result.all()
+            for access, username in accesses_result.all()
         ],
     )

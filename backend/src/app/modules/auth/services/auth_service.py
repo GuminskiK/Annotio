@@ -22,6 +22,7 @@ from src.app.modules.auth.services.session_service import (
     getSessionDataFromCookie,
 )
 from src.app.modules.auth.utils.auth_utils import verify_password
+from src.app.modules.auth.utils.totp_crypto import decrypt_totp_secret
 from src.app.modules.auth.utils.users_utils import get_user_by_id, get_user_by_username
 
 logger = get_logger(__name__)
@@ -126,7 +127,7 @@ async def login_mfa(
         logger.warning("2fa_secret_missing", username=user.username)
         raise TwoFaSecretMissingException()
     
-    totp = pyotp.TOTP(user.totp_secret)
+    totp = pyotp.TOTP(decrypt_totp_secret(user.totp_secret, user.id))
     if not totp.verify(mfa_code):
 
         if len(mfa_code) == 6:

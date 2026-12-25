@@ -27,6 +27,7 @@ class PrivacyJobRunRead(SQLModel):
 class FileAccessRead(SQLModel):
     file_id: uuid.UUID
     user_id: uuid.UUID | None
+    username: str | None = None
     timestamp: datetime
 
 
@@ -34,6 +35,7 @@ class PrivacyMonitoringRead(SQLModel):
     task_retention_days: int
     account_anonymization_delay_days: int
     pending_account_anonymizations: int
+    pending_account_closures: int
     pending_campaign_retention: int
     recent_runs: list[PrivacyJobRunRead]
     recent_file_accesses: list[FileAccessRead]
