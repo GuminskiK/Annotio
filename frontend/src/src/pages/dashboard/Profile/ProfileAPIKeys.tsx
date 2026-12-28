@@ -16,10 +16,8 @@ export default function ProfileAPIKeys(){
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   
-  // Stany dla modalu tworzenia
   const [isDialogOpen, setIsDialogOpen] = useState(false); 
   
-  // Stany dla modalu wyświetlającego gotowy klucz
   const [isResultDialogOpen, setIsResultDialogOpen] = useState(false);
   const [newlyGeneratedKey, setNewlyGeneratedKey] = useState<string | null>(null);
 
@@ -53,7 +51,7 @@ export default function ProfileAPIKeys(){
 const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     
-    // 1. ZAPISUJEMY REFERENCJĘ DO FORMULARZA PRZED AWAIT
+    // Keep a reference because the event's currentTarget is temporary.
     const form = e.currentTarget; 
     const formData = new FormData(form);
     const name = formData.get("name") as string;
@@ -63,7 +61,6 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
     try {
       const response = await createApiKey(name);
       
-      // Założenie: backend faktycznie zwraca płaski obiekt { id, name, key, ... }
       const { key, ...newApiKeyData } = response;
       
       setApiKeys((prevApiKeys) => [...prevApiKeys, newApiKeyData]);
@@ -72,14 +69,12 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
       setIsDialogOpen(false);
       setIsResultDialogOpen(true);
       
-      // 2. UŻYWAMY ZAPISANEJ ZMIENNEJ FORM, NIE e.currentTarget
       form.reset(); 
     } catch (error) {
       console.error(error);
     }
   };
 
-  // Funkcja pomocnicza do kopiowania klucza
   const copyToClipboard = () => {
     if (newlyGeneratedKey) {
       navigator.clipboard.writeText(newlyGeneratedKey);
@@ -92,7 +87,6 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
 
         <ApiKeysTable apiKeys={apiKeys} isLoading={isLoading} error={loadError} onDelete={handleLogout} />
         
-        {/* Modal TWORZENIA klucza */}
         {!canCreate && <p className="text-sm text-muted-foreground mb-2">Only requester accounts can create API keys.</p>}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
@@ -119,7 +113,6 @@ const handleCreateApiKey = async (e: React.FormEvent<HTMLFormElement>) => {
           </DialogContent>
         </Dialog>
 
-        {/* Modal WYŚWIETLAJĄCY wygenerowany klucz */}
         <Dialog 
           open={isResultDialogOpen} 
           onOpenChange={(open) => {

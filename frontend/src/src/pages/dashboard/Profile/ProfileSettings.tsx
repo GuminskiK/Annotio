@@ -88,7 +88,6 @@ export default function ProfileSettings() {
 
       <ProfileTwoFactor />
 
-      {/* Two-factor authentication dialog */}
       <ProfileAccountClosure isSuperuser={user?.is_superuser} />
     </div>
   )

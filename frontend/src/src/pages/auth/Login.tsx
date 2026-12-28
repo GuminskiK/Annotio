@@ -17,7 +17,6 @@ export default function Login() {
   const navigate = useNavigate();
   const { isAuthenticated, isLoading, login, loginMfa } = useAuth();
   
-  // Stany do obsługi dwuetapowego logowania
   const [step, setStep] = useState<1 | 2>(1);
   const [credentials, setCredentials] = useState({ username: '', password: '', mfaToken: '', rememberMe: false });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -93,7 +92,6 @@ export default function Login() {
               )}
 
               {step === 1 ? (
-                // --- KROK 1: LOGIN I HASŁO ---
                 <>
 
                   <div className="grid gap-2">
@@ -139,7 +137,6 @@ export default function Login() {
 
                 </>
               ) : (
-                // --- KROK 2: KOD 2FA ---
                 <div className="grid gap-2">
                   <Label htmlFor="mfa_code">Two-factor authentication code</Label>
                   <Input

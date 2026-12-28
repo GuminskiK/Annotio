@@ -45,9 +45,6 @@ export default function Profile() {
 
     return(
         <div className="w-full max-w-7xl mx-auto min-h-0 flex-1 flex justify-center items-center gap-8 p-8 box-border">
-            
-            {/* LEWY PANEL - SZTYWNA SZEROKOŚĆ (np. 300px) */}
-            {/* shrink-0 zapobiega zgniataniu panelu przez sąsiednie elementy */}
             <div className="w-[300px] shrink-0 flex flex-col gap-6 h-full py-10">
                 <Card className="flex flex-col items-center h-full">
                     <div className="flex flex-col items-center w-full">
@@ -79,8 +76,6 @@ export default function Profile() {
                             className="hidden"
                         />
 
-                        {/* Nazwa użytkownika */}
-                        
                         <CardTitle className="text-lg font-semibold mt-5 mb-5">
                             {profile?.username || "Nieznany"}
                         </CardTitle>

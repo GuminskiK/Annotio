@@ -18,8 +18,6 @@ class SessionData(BaseModel):
     is_totp_enabled: bool = False
     is_blocked: bool = False
     remember_me: bool = False
-    # is_banned: bool = False
-
     avatar_url: str | None = None
 
 

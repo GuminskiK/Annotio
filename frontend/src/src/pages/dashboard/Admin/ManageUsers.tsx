@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/custom/PasswordInput"
 import { passwordRequirements, validateUserFields } from "@/lib/userValidation"
-import type { UserReadData, UserCreateData } from "@/api/auth/types" // Dodano UserCreateData
+import type { UserReadData, UserCreateData } from "@/api/auth/types"
 import { useEffect, useMemo, useState, useRef } from "react"
 import { getAllUsers, createUser, setUserBlocked } from "@/api/auth/users"
 import { useNavigate } from "react-router-dom"
@@ -33,10 +33,8 @@ export default function ManageUsers() {
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
 
-  // Ref dla formularza, by móc go łatwo zresetować
   const formRef = useRef<HTMLFormElement>(null);
 
-  // Stany dla formularza dodawania użytkownika
   const [isDialogOpen, setIsDialogOpen] = useState(false); 
   const [errors, setErrors] = useState({ username: "", password: "", confirmPassword: "" });
   const [passwordValue, setPasswordValue] = useState("");
@@ -84,7 +82,6 @@ export default function ManageUsers() {
     setErrors({ username: "", password: "", confirmPassword: "" })
 
     const formData = new FormData(event.currentTarget as HTMLFormElement)
-    // Poprawiono klucz na "username" z "name"
     const username = formData.get("username") as string 
     const email = formData.get("email") as string
     const password = formData.get("password") as string
@@ -101,7 +98,6 @@ export default function ManageUsers() {
       return
     }
 
-    // Dopasowanie do interfejsu UserCreateData
     const payload: UserCreateData = {
       username: username,
       email,
@@ -112,8 +108,8 @@ export default function ManageUsers() {
       loading: "Creating user...",
       success: () => {
         handleReset();
-        setIsDialogOpen(false); // Zamknięcie modala
-        fetchUsers(); // Odświeżenie listy w tle
+        setIsDialogOpen(false);
+        fetchUsers();
         return "User created successfully.";
       },
       error: () => "Could not create the user.",
@@ -126,7 +122,6 @@ export default function ManageUsers() {
     setPasswordValue("");
   }
 
-  // Zamknięcie modala czyści formularz
   const handleOpenChange = (open: boolean) => {
     setIsDialogOpen(open);
     if (!open) {
@@ -254,7 +249,6 @@ export default function ManageUsers() {
                         onChange={(e) => setPasswordValue(e.target.value)}
                     />
                     
-                    {/* Wskaźnik siły hasła */}
                     {passwordValue && (
                       <div className="flex gap-1 mt-2">
                         {[1, 2, 3, 4, 5].map((level) => (

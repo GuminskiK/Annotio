@@ -1,4 +1,3 @@
-// src/api/axiosClient.ts
 import axios from 'axios';
 
 export const api = axios.create({
@@ -77,7 +76,6 @@ api.interceptors.response.use(
       resetCsrfToken();
     }
     if (error.response && error.response.status === 401 && !invalid2FACode) {
-      // Zamiast window.location.href, wysyłamy sygnał do aplikacji
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
     return Promise.reject(error);

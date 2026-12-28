@@ -170,8 +170,6 @@ function AssignmentCard({
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
         <div>
           <CardTitle className="text-base text-lg">{assignment.task_title}</CardTitle>
-          {/* <p className="mt-1 text-xs text-muted-foreground">Task ID: {assignment.task_id}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Assignment: {assignment.id}</p> */}
         </div>
         <span className="rounded-full bg-muted px-3 py-1 text-sm">{statusLabels[assignment.status] ?? assignment.status}</span>
       </CardHeader>

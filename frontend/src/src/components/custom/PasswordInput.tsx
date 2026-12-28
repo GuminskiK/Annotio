@@ -5,13 +5,12 @@ import { Input } from "@/components/ui/input.tsx";
 interface PasswordInputProps extends React.ComponentPropsWithoutRef<typeof Input> {}
 
 export function PasswordInput({ className, ...props }: PasswordInputProps) {
-  // Stan ukrywania hasła żyje teraz wyłącznie tutaj
   const [showPassword, setShowPassword] = useState(false);
 
   return (
     <div className="relative w-full">
       <Input 
-        {...props} // To automatycznie przekaże name="password", id, required itp.
+        {...props}
         type={showPassword ? "text" : "password"} 
         className={`password-input pr-10 ${className || ''}`}
       />

@@ -32,13 +32,9 @@ export function ProfileTwoFactor() {
   }
 
 
-  // --- OBSŁUGA 2FA ---
-
   const handleStart2FASetup = async () => {
     try {
-      // Pobieramy secret oraz url do QR
       const data = await setup2FA()
-      // Oczekujemy np. { secret: "ABC...", qr_code_uri: "otpauth://totp/..." }
       setQrCodeUri(data.qr_code_uri || data.totp_uri)
       setSecretKey(data.secret)
       setTotpStep("setup")
@@ -100,9 +96,7 @@ export function ProfileTwoFactor() {
 
   return (
     <>
-      {/* Two-factor authentication */}
       <div className="flex flex-row gap-4 justify-start items-center">
-        {/* Usunięto max-w-md i mx-w-full */}
         <Card className="flex flex-col items-center w-full gap-4">
           <div className="font-medium text-center">
             Two-Factor Authentication (2FA):

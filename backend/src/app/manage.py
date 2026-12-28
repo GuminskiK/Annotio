@@ -49,7 +49,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Zarządzanie aplikacją annotio")
     subparsers = parser.add_subparsers(dest="command")
 
-    # Rejestracja podkomendy reset-password
     reset_parser = subparsers.add_parser("reset-password")
     reset_parser.add_argument("--username", required=True, help="Nazwa użytkownika")
     reset_parser.add_argument("--email", required=True, help="Email użytkownika")

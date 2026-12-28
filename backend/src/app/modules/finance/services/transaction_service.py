@@ -226,7 +226,6 @@ async def pay_the_worker(
     if not campaign:
         raise CampaignNotFoundException()
     
-    # to nie powinno móc się wydarzyć
     if campaign.locked_budget < amount:
         raise BadRequestException("Insufficient locked balance")
 

@@ -11,6 +11,7 @@ env/
 # Envs and secrets
 .env
 .env.*
+!.env.example
 
 # Byte-compiled / optimized / DLL files
 *.so

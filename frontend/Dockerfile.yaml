@@ -2,7 +2,6 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Kopiujemy pliki projektu
 COPY src/package*.json ./
 RUN npm install --legacy-peer-deps
 

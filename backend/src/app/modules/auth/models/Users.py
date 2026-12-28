@@ -66,8 +66,6 @@ class User(UserBase, table=True):
 
     backup_codes: list["BackupCode"] = Relationship(back_populates="user", sa_relationship_kwargs={"cascade": "all, delete-orphan"})
     api_keys: list["APIKey"] = Relationship(back_populates="owner")
-    # profile: Optional["UserProfile"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
-    # consents: List["UserConsent"] = Relationship(back_populates="user")
     wallet: Optional["Wallet"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     quality_metric: Optional["QualityMetric"] = Relationship(back_populates="user", sa_relationship_kwargs={"uselist": False})
     campaigns: list["Campaign"] = Relationship(back_populates="requester")

@@ -13,8 +13,6 @@ class StructlogMiddleware(BaseHTTPMiddleware):
         structlog.contextvars.clear_contextvars()
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
 
-        # Add basic request info to context
-        # e.g. structural log fields injected to all logs in current request
         client_ip = request.client.host if request.client else "unknown"
         structlog.contextvars.bind_contextvars(
             method=request.method,
